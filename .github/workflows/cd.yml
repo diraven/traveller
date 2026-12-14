@@ -15,7 +15,8 @@ jobs:
       - uses: actions/checkout@v7
 
       # The Coolify service runs ghcr.io/diraven/traveller:latest, so a release
-      # pushes that tag, plus the version for rolling back.
+      # pushes that tag, plus the version for rolling back. The service is
+      # redeployed from Coolify itself, which pulls the new image.
       - name: Build and push image
         run: |
           VERSION=${GITHUB_REF_NAME#v}
@@ -25,21 +26,3 @@ jobs:
           docker push "$IMAGE:latest"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      # Restart rather than the deploy webhook: for a service the webhook runs
-      # `docker compose up` without pulling, so `latest` would stay at whatever
-      # image the server already has. `latest=true` pulls first. Database
-      # migrations run when the bot starts, and commands are registered once it
-      # connects.
-      - name: Restart the Coolify service
-        run: |
-          # The token goes in a config file rather than an argument: arguments
-          # are visible in the process list.
-          umask 077
-          printf 'header = "Authorization: Bearer %s"\n' "$COOLIFY_TOKEN" > curl.conf
-          trap 'rm -f curl.conf' EXIT
-          curl --fail --silent --show-error --request POST --config curl.conf \
-            "https://coolify.diraven.com/api/v1/services/w8owcscs8o4scokw8w8oowks/restart?latest=true"
-        env:
-          # A Coolify API token with the deploy ability.
-          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}

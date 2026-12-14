@@ -38,7 +38,7 @@ Snowflakes live in `bigint` columns. node-postgres returns `bigint` as a string,
 
 # Deployment
 
-A published release builds `ghcr.io/diraven/traveller` (tagged with the version and `latest`) and triggers a redeploy of the Coolify service that runs it. The service needs:
+A published release builds `ghcr.io/diraven/traveller` (tagged with the version and `latest`); the Coolify service that runs it is redeployed from Coolify, which pulls the new image. The service needs:
 
 - A Postgres service, with `DATABASE_URL` pointing at it, or the standard `PGHOST`/`PGUSER`/`PGPASSWORD`/`PGDATABASE` variables.
 - `DISCORD_TOKEN` (or `DISCORD_BOT_TOKEN`) from the Developer Portal.
@@ -46,8 +46,6 @@ A published release builds `ghcr.io/diraven/traveller` (tagged with the version 
 - Optionally `CHROMIUM_PATH`, where the Chromium that draws kudos cards lives. The image installs Alpine's, at the default `/usr/bin/chromium-browser`; for local development point it at any Chromium.
 
 No privileged gateway intents are needed: the bot uses Guilds and Guild Moderation. It does need the **View Audit Log** permission on each server, which is how it notices bans.
-
-Continuous delivery needs a `COOLIFY_TOKEN` secret in the `production` environment: a Coolify API token with the deploy ability. It restarts the service with `latest=true`, since Coolify's deploy webhook does not pull a newer image under the same tag.
 
 # Шаринг банів між серверами
 
