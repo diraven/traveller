@@ -308,6 +308,10 @@ function replyState() {
 			ack("deferUpdate");
 			state.deferred = true;
 		}),
+		showModal: vi.fn(async () => {
+			ack("showModal");
+			state.replied = true;
+		}),
 		editReply: vi.fn(async () => {
 			requireAck("editReply");
 		}),

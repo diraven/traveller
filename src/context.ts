@@ -10,6 +10,7 @@
 import type {
 	ButtonInteraction,
 	ChatInputCommandInteraction,
+	ModalSubmitInteraction,
 	UserContextMenuCommandInteraction,
 } from "discord.js";
 
@@ -31,5 +32,10 @@ export type UserCommandHandler = (
 
 export type ButtonHandler = (
 	interaction: ButtonInteraction<"cached">,
+	ctx: Context,
+) => Promise<void>;
+
+export type ModalHandler = (
+	interaction: ModalSubmitInteraction<"cached">,
 	ctx: Context,
 ) => Promise<void>;

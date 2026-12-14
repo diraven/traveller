@@ -19,6 +19,7 @@ import {
 	COMMANDS,
 	FAQ_COMMAND,
 	KUDOS_GIVE_COMMAND,
+	KUDOS_GIVE_USER_COMMAND,
 	KUDOS_SHOW_COMMAND,
 	RUSNI_PYZDA_COMMAND,
 	SHARE_BAN_USER_COMMAND,
@@ -50,7 +51,13 @@ import {
 	skipButton,
 } from "./handlers/bans_sharing/index.ts";
 import { faq } from "./handlers/faq.ts";
-import { kudosGive, kudosShow } from "./handlers/kudos.ts";
+import {
+	KUDOS_FORM_PREFIX,
+	kudosGive,
+	kudosGiveSubmit,
+	kudosGiveUser,
+	kudosShow,
+} from "./handlers/kudos.ts";
 import { rusniPyzda } from "./handlers/rusni_pyzda.ts";
 import { slap } from "./handlers/slap.ts";
 import { verification, verify } from "./handlers/verification.ts";
@@ -71,6 +78,7 @@ const CHAT_INPUT_HANDLERS: Record<string, CommandHandler> = {
 
 const USER_COMMAND_HANDLERS: Record<string, UserCommandHandler> = {
 	[SHARE_BAN_USER_COMMAND.name]: shareBanUserCommand,
+	[KUDOS_GIVE_USER_COMMAND.name]: kudosGiveUser,
 };
 
 const BUTTON_HANDLERS: Record<string, ButtonHandler> = {
@@ -99,6 +107,12 @@ async function dispatch(interaction: Interaction): Promise<void> {
 	}
 	if (interaction.isUserContextMenuCommand()) {
 		await USER_COMMAND_HANDLERS[interaction.commandName]?.(interaction, ctx);
+		return;
+	}
+	if (interaction.isModalSubmit()) {
+		if (interaction.customId.startsWith(KUDOS_FORM_PREFIX)) {
+			await kudosGiveSubmit(interaction, ctx);
+		}
 		return;
 	}
 	if (interaction.isButton()) {

@@ -4,12 +4,23 @@ import { userMention } from "discord.js";
 import { describe, expect, it, vi } from "vitest";
 import {
 	badgeMessage,
+	EMOJI_SITE,
+	KUDOS_FORM_PREFIX,
+	kudosForm,
 	kudosGive,
+	kudosGiveSubmit,
+	kudosGiveUser,
 	kudosShow,
 	today,
 } from "../src/handlers/kudos.ts";
 import { encode, fragmentOf, KUDOS_URL, open } from "../src/kudos.ts";
-import { asCommand, fakeInteraction, fakeUser, firstArg } from "./fakes.ts";
+import {
+	asCommand,
+	fakeClient,
+	fakeInteraction,
+	fakeUser,
+	firstArg,
+} from "./fakes.ts";
 
 /** A key pair standing in for the site's, and a link it signed. */
 async function signed(badge: Record<string, string>) {
@@ -108,14 +119,81 @@ describe("badgeMessage", () => {
 	});
 });
 
-describe("/kudos and /kudos_show", () => {
-	it("gives a badge to the mentioned member, from the author's username", async () => {
-		const interaction = fakeInteraction({
+/** A sent kudos form for member 2, from user 1, with these field values. */
+function sentForm(
+	values: Record<string, string>,
+	picked: Record<string, string> = {},
+) {
+	const member = fakeUser({ id: "2", username: "iva" });
+	return Object.assign(
+		fakeInteraction({
 			user: fakeUser({ id: "1", username: "diraven" }),
-			users: { member: fakeUser({ id: "2", username: "iva" }) },
-			strings: { title: "Anhedonic Mountains", icon: "⛰️", rarity: "epic" },
+			client: fakeClient([member]),
+		}),
+		{
+			customId: `${KUDOS_FORM_PREFIX}2`,
+			fields: {
+				getTextInputValue: (id: string) => values[id] ?? "",
+				getStringSelectValues: (id: string) => (picked[id] ? [picked[id]] : []),
+			},
+		},
+	);
+}
+
+/** The custom ids of a form's fields, in order. */
+const fieldIds = (form: ReturnType<typeof kudosForm>) =>
+	form.components.map((row) =>
+		"component" in row ? row.component.custom_id : undefined,
+	);
+
+describe("the kudos form", () => {
+	it("opens from /kudos and from the member's Apps menu", async () => {
+		const member = fakeUser({ id: "2", displayName: "Iva" });
+		const command = fakeInteraction({ users: { member } });
+		await kudosGive(asCommand(command), { db: {} as never });
+		const fromCommand = firstArg<ReturnType<typeof kudosForm>>(
+			command.showModal,
+		);
+		expect(fromCommand.custom_id).toBe(`${KUDOS_FORM_PREFIX}2`);
+		expect(fromCommand.title).toBe("Досягнення для Iva");
+
+		const menu = Object.assign(fakeInteraction(), { targetUser: member });
+		await kudosGiveUser(menu as never, { db: {} as never });
+		expect(firstArg(menu.showModal)).toEqual(fromCommand);
+	});
+
+	it("asks four things, with a link to copy an emoji from", () => {
+		const form = kudosForm(fakeUser({ id: "2", displayName: "Iva" }) as never);
+		expect(fieldIds(form)).toEqual([
+			"rarity",
+			"icon",
+			undefined,
+			"title",
+			"description",
+		]);
+		const [rarity, icon, hint] = form.components;
+		expect(hint && "content" in hint && hint.content).toContain(EMOJI_SITE);
+		expect(icon && "component" in icon && icon.component).toMatchObject({
+			value: "🏆",
 		});
-		await kudosGive(asCommand(interaction), { db: {} as never });
+		const options =
+			rarity && "component" in rarity && "options" in rarity.component
+				? rarity.component.options
+				: [];
+		expect(options.map((option) => option.value)).not.toContain("unique");
+		expect(options.find((option) => option.default)?.value).toBe("common");
+	});
+
+	it("posts the badge to the member, from whoever sent it", async () => {
+		vi.useFakeTimers({
+			now: new Date("2026-12-13T10:00:00Z"),
+			toFake: ["Date"],
+		});
+		const interaction = sentForm(
+			{ title: "Anhedonic Mountains", icon: "🔥" },
+			{ rarity: "epic" },
+		);
+		await kudosGiveSubmit(interaction as never, { db: {} as never });
 
 		// Deferred first: drawing the card can outlast Discord's three seconds.
 		expect(interaction.deferReply).toHaveBeenCalled();
@@ -123,9 +201,37 @@ describe("/kudos and /kudos_show", () => {
 		expect(payload.content).toContain(userMention("2"));
 		expect(payload.allowedMentions).toEqual({ users: ["2"] });
 		const { badge } = await open(buttonUrl(payload) ?? "");
-		expect(badge).toMatchObject({ to: "iva", by: "diraven", r: "epic" });
+		expect(badge).toMatchObject({
+			t: "Anhedonic Mountains",
+			to: "iva",
+			by: "diraven",
+			i: "🔥",
+			r: "epic",
+			on: "2026-12-13",
+		});
+		vi.useRealTimers();
 	});
 
+	it("falls back to the trophy when the icon is cleared", async () => {
+		const interaction = sentForm({ title: "x", icon: " " });
+		await kudosGiveSubmit(interaction as never, { db: {} as never });
+		const { badge } = await open(
+			buttonUrl(firstArg<Reply>(interaction.editReply)) ?? "",
+		);
+		expect(badge.i).toBe("🏆");
+	});
+
+	it("answers a bad icon privately", async () => {
+		const interaction = sentForm({ title: "x", icon: "abc" });
+		await kudosGiveSubmit(interaction as never, { db: {} as never });
+		const payload = firstArg<Reply>(interaction.reply);
+		expect(payload.flags).toBeDefined();
+		expect(payload.embeds?.[0]?.description).toContain("емодзі");
+		expect(interaction.editReply).not.toHaveBeenCalled();
+	});
+});
+
+describe("/kudos_show", () => {
 	it("shows a badge from a link, on the site's address", async () => {
 		const { link } = await signed({ t: "x" });
 		const interaction = fakeInteraction({
@@ -142,17 +248,6 @@ describe("/kudos and /kudos_show", () => {
 		await kudosShow(asCommand(other), { db: {} as never });
 		expect(buttonUrl(firstArg<Reply>(other.editReply))).toBe(plain);
 		expect(drawn.at(-1)).toBe(plain);
-	});
-
-	it("refuses to make a unique badge", async () => {
-		const interaction = fakeInteraction({
-			users: { member: fakeUser({ id: "2" }) },
-			strings: { title: "Fake", rarity: "unique" },
-		});
-		await kudosGive(asCommand(interaction), { db: {} as never });
-		const payload = firstArg<Reply>(interaction.reply);
-		expect(payload.flags).toBeDefined();
-		expect(payload.embeds?.[0]?.description).toContain("DiRaven");
 	});
 });
 

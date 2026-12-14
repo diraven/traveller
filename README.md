@@ -6,7 +6,7 @@ Runs as a gateway client on a VPS, deployed with Coolify. State lives in Postgre
 
 Node runs the TypeScript sources directly by stripping types, so there is no build step and no compiler in the runtime image.
 
-Commands: `/faq`, `/slap`, `/rusni_pyzda`, `/verify`, `/verification`, `/bans_sharing`, `/kudos` and `/kudos_show` (achievement badges from [kudos](https://kudos.diraven.com)), plus a "Поширити бан" entry in a user's right-click "Apps" menu. The dictionary commands were dropped: sum.in.ua is unreachable and sum20ua.com put a captcha in front of its API.
+Commands: `/faq`, `/slap`, `/rusni_pyzda`, `/verify`, `/verification`, `/bans_sharing`, `/kudos` and `/kudos_show` (achievement badges from [kudos](https://kudos.diraven.com), made in a form), plus "Поширити бан" and "Вручити досягнення" entries in a user's right-click "Apps" menu. The dictionary commands were dropped: sum.in.ua is unreachable and sum20ua.com put a captcha in front of its API.
 
 # Development
 
