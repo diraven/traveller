@@ -6,7 +6,7 @@ Runs as a gateway client on a VPS, deployed with Coolify. State lives in Postgre
 
 Node runs the TypeScript sources directly by stripping types, so there is no build step and no compiler in the runtime image.
 
-Commands: `/faq`, `/slap`, `/rusni_pyzda`, `/verify`, `/verification`, `/bans_sharing`, plus a "Поширити бан" entry in a user's right-click "Apps" menu. The dictionary commands were dropped: sum.in.ua is unreachable and sum20ua.com put a captcha in front of its API.
+Commands: `/faq`, `/slap`, `/rusni_pyzda`, `/verify`, `/verification`, `/bans_sharing`, `/kudos` and `/kudos_show` (achievement badges from [kudos](https://kudos.diraven.com)), plus a "Поширити бан" entry in a user's right-click "Apps" menu. The dictionary commands were dropped: sum.in.ua is unreachable and sum20ua.com put a captcha in front of its API.
 
 # Development
 
@@ -43,6 +43,7 @@ A published release builds `ghcr.io/diraven/traveller` (tagged with the version 
 - A Postgres service, with `DATABASE_URL` pointing at it, or the standard `PGHOST`/`PGUSER`/`PGPASSWORD`/`PGDATABASE` variables.
 - `DISCORD_TOKEN` (or `DISCORD_BOT_TOKEN`) from the Developer Portal.
 - Optionally `SENTRY_DSN` for error reporting, and `RELEASE` to tag it.
+- Optionally `CHROMIUM_PATH`, where the Chromium that draws kudos cards lives. The image installs Alpine's, at the default `/usr/bin/chromium-browser`; for local development point it at any Chromium.
 
 No privileged gateway intents are needed: the bot uses Guilds and Guild Moderation. It does need the **View Audit Log** permission on each server, which is how it notices bans.
 

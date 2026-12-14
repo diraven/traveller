@@ -6,6 +6,11 @@ FROM node:26-alpine
 ENV NODE_ENV=production
 WORKDIR /app
 
+# Kudos cards are drawn by the kudos site's own code in a headless Chromium.
+# Inter is the face the site's system font stack lands on in development; the
+# emoji font draws badge icons.
+RUN apk add --no-cache chromium font-inter font-noto-emoji
+
 # Node 25 dropped the bundled corepack, so it is installed rather than enabled.
 # It reads the pnpm version from package.json's packageManager field.
 RUN npm install --global corepack@latest && corepack enable

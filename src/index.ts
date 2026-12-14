@@ -18,6 +18,8 @@ import {
 	BANS_SHARING_COMMAND,
 	COMMANDS,
 	FAQ_COMMAND,
+	KUDOS_GIVE_COMMAND,
+	KUDOS_SHOW_COMMAND,
 	RUSNI_PYZDA_COMMAND,
 	SHARE_BAN_USER_COMMAND,
 	SLAP_COMMAND,
@@ -48,11 +50,13 @@ import {
 	skipButton,
 } from "./handlers/bans_sharing/index.ts";
 import { faq } from "./handlers/faq.ts";
+import { kudosGive, kudosShow } from "./handlers/kudos.ts";
 import { rusniPyzda } from "./handlers/rusni_pyzda.ts";
 import { slap } from "./handlers/slap.ts";
 import { verification, verify } from "./handlers/verification.ts";
 import { migrate } from "./migrate.ts";
 import { captureError, captureFatal } from "./sentry.ts";
+import { closeSiteCards } from "./site_card.ts";
 
 const CHAT_INPUT_HANDLERS: Record<string, CommandHandler> = {
 	[FAQ_COMMAND.name]: faq,
@@ -61,6 +65,8 @@ const CHAT_INPUT_HANDLERS: Record<string, CommandHandler> = {
 	[VERIFICATION_COMMAND.name]: verification,
 	[VERIFY_COMMAND.name]: verify,
 	[BANS_SHARING_COMMAND.name]: bansSharing,
+	[KUDOS_GIVE_COMMAND.name]: kudosGive,
+	[KUDOS_SHOW_COMMAND.name]: kudosShow,
 };
 
 const USER_COMMAND_HANDLERS: Record<string, UserCommandHandler> = {
@@ -189,6 +195,7 @@ async function shutdown(signal: string): Promise<void> {
 	console.log(`Received ${signal}, shutting down.`);
 	try {
 		await client.destroy();
+		await closeSiteCards();
 		await pool.end();
 	} catch (error) {
 		// Report it, but never hang: the runtime will SIGKILL us shortly.

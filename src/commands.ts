@@ -15,6 +15,8 @@ import {
 } from "discord.js";
 
 import { FAQ_ENTRIES } from "./faq_entries.ts";
+import { TIER_LABELS } from "./handlers/kudos.ts";
+import { LIMITS, TIERS } from "./kudos.ts";
 
 /** Every command is installed on servers only and usable inside servers only. */
 const GUILD_ONLY: Pick<
@@ -190,6 +192,66 @@ export const SHARE_BAN_USER_COMMAND: RESTPostAPIContextMenuApplicationCommandsJS
 		default_member_permissions: PermissionFlagsBits.BanMembers.toString(),
 	};
 
+export const KUDOS_GIVE_COMMAND: RESTPostAPIChatInputApplicationCommandsJSONBody =
+	{
+		...CHAT_INPUT,
+		name: "kudos",
+		description: "Вручити досягнення",
+		options: [
+			{
+				type: ApplicationCommandOptionType.User,
+				name: "member",
+				description: "Кому",
+				required: true,
+			},
+			{
+				type: ApplicationCommandOptionType.String,
+				name: "title",
+				description: "Назва",
+				required: true,
+				max_length: LIMITS.t,
+			},
+			{
+				type: ApplicationCommandOptionType.String,
+				name: "rarity",
+				description: "Рідкість (звичайне, якщо не вказано)",
+				// Unique is offered so it can be refused with a reason: those only
+				// exist signed, and the bot signs nothing.
+				choices: TIERS.map((tier) => ({
+					name: TIER_LABELS[tier],
+					value: tier,
+				})),
+			},
+			{
+				type: ApplicationCommandOptionType.String,
+				name: "description",
+				description: "Опис",
+				max_length: LIMITS.d,
+			},
+			{
+				type: ApplicationCommandOptionType.String,
+				name: "icon",
+				description: "Емодзі або до двох літер",
+				max_length: 24,
+			},
+		],
+	};
+
+export const KUDOS_SHOW_COMMAND: RESTPostAPIChatInputApplicationCommandsJSONBody =
+	{
+		...CHAT_INPUT,
+		name: "kudos_show",
+		description: "Показати досягнення за посиланням",
+		options: [
+			{
+				type: ApplicationCommandOptionType.String,
+				name: "link",
+				description: "Посилання на kudos",
+				required: true,
+			},
+		],
+	};
+
 export const COMMANDS: RESTPostAPIApplicationCommandsJSONBody[] = [
 	FAQ_COMMAND,
 	SLAP_COMMAND,
@@ -198,4 +260,6 @@ export const COMMANDS: RESTPostAPIApplicationCommandsJSONBody[] = [
 	VERIFY_COMMAND,
 	BANS_SHARING_COMMAND,
 	SHARE_BAN_USER_COMMAND,
+	KUDOS_GIVE_COMMAND,
+	KUDOS_SHOW_COMMAND,
 ];
