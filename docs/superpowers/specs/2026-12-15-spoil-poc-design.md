@@ -4,7 +4,7 @@
 
 Spoil is a planned multiplayer, asynchronous survival RPG (design docs in the `diraven/spoil` repo). Its full design needs a web app; this proof of concept shelves that and ships the smallest playable seed of it as two slash commands in traveller.
 
-Each Discord server is a community of survivors in the ruins of the modern world. Members spend their daily hours on actions (hunting, chopping wood, scavenging, standing guard, building) that feed a shared stockpile, while food spoils, defence wears down and raiders strike. The question it answers: will a server's members keep coming back to look after something they share? Everything bigger (skills, crafting, locations, cooperation between communities) builds on a yes.
+Each Discord server is a community of survivors in the ruins of the modern world. Members spend their daily hours on actions (hunting, chopping wood, scavenging, standing guard, building) that feed a shared stockpile, while unstored resources rot, defence wears down and raiders strike. The question it answers: will a server's members keep coming back to look after something they share? Everything bigger (skills, crafting, locations, cooperation between communities) builds on a yes.
 
 The prior art is the owner's earlier `/crab` command: one command, instant payoff, and people kept using it. The proof of concept aims for that weight, one command and a quick reply, with a shared goal behind it.
 
@@ -51,7 +51,7 @@ Also rejected along the way:
 
 ### Commands
 
-- **`/do <action> hours:<2|4|8>`** spends hours on an action. Actions: `hunt` (food), `chop` (wood), `mine` (stone), `scavenge` (a little of everything, mostly scrap), `guard` (defence), `build <building>` (progress on a building).
+- **`/do <action> hours:<2|4|8>`** spends hours on an action. Actions: `hunt` (food), `chop` (wood), `mine` (stone), `scavenge` (a little of everything, mostly scrap), `guard` (defence), `build` (progress on the next storage).
 - **`/status`** shows the community: stockpile, defence, buildings with progress, its last few events, the caller's own hours. Read-only: it computes the current state for display, persists nothing and rolls nothing.
 
 The first `/do` a user runs in a server makes that server their home community and creates their character. In any other server, `/do` refuses and names their home. There is no confirmation step and no way to leave or start over in the proof of concept; the owner deletes a character by hand on request.
@@ -69,21 +69,24 @@ Each action has a base yield per hour. Longer blocks pay more per hour: 2h ×1, 
 ### Inputs
 
 - **Food** is eaten by every action, per hour worked. Without enough food, the action runs at 50% efficiency.
-- **Other inputs are required.** Guard also uses scrap; build uses the building's materials. If they're missing, `/do` refuses before spending any hours and says what's needed.
+- **Other inputs are required.** Guard also uses scrap; build uses wood and stone. If they're missing, `/do` refuses before spending any hours and says what's needed.
 - Hunt, chop, mine and scavenge need only food, so a broke community can always work its way out.
 
 ### Community upkeep (deterministic, catches up exactly)
 
-- **Food** spoils at a small percentage of the stockpile per day.
-- **Defence** wears down linearly per day.
-- **Buildings** change the rates: the palisade raises the defence ceiling and slows its decay, the granary slows spoilage. The roster is fixed and small: the palisade, the granary and one or two more, each with a final level. Finishing a level is community news.
+- **Defence** wears down linearly per day. It is not a material and never goes into storage.
+- **Storage** is the only building. Each one holds a fixed amount of each material (food, wood, stone, scrap), so capacity is `storages × per-storage capacity`, per resource.
+- **Decay.** The part of each material within capacity doesn't decay. The part above it decays exponentially at that material's rate (food fastest). So `amount = capacity + (amount₀ − capacity) × e^(−rate × elapsed)` while above capacity, and unchanged at or below it. Nothing needs tracking separately: what's stored is just `min(amount, capacity)`.
+- **Upkeep.** Each storage consumes wood and stone per day, taken from the stockpile during catch-up. For each storage, its upkeep must stay below what it saves when full (capacity × the decay rates), so a well-used storage always pays for itself and an empty one doesn't.
+- **Crumbling.** Unpaid upkeep accumulates as damage. When damage reaches a set number of days of one storage's upkeep, one storage crumbles, the damage resets, and whatever no longer fits starts decaying. Paying upkeep in full doesn't repair past damage. Applying crumbling once per catch-up rather than at the exact moment is fine.
+- **Building.** `/do build` adds work toward the next storage and uses wood and stone per hour. When the work is done, the community has one more storage, and that's community news.
 - **Fractional amounts.** Stored unrounded, shown rounded down, so frequent small ticks lose nothing to rounding.
 
 ### Raids (random)
 
 - The chance of a raid during a tick is `1 − e^(−rate × elapsed)`, where `elapsed` is the time since the community's last tick. Acting often doesn't raise total risk over a week.
 - At most one raid per tick, so a community left alone for two weeks takes one raid when someone returns, not fourteen.
-- A raid takes a share of the stockpile that shrinks as defence grows, and uses up some defence.
+- A raid takes a share of the stockpile that shrinks as defence grows, and uses up some defence. Storage protects against decay only, not raids: raids loot stored and unstored materials alike, and defence is what protects against them.
 
 ### Lucky and unlucky events
 
@@ -95,7 +98,7 @@ Each action has a base yield per hour. Longer blocks pay more per hour: 2h ×1, 
 
 One transaction, with the community row locked (`SELECT … FOR UPDATE`) so simultaneous actions serialize:
 
-1. **Catch up.** Apply hours regeneration, spoilage and defence decay from `ticked_at` to now. This is the state `/status` was already showing, so nothing surprising has happened yet.
+1. **Catch up.** Apply hours regeneration, decay of unstored materials, defence decay, storage upkeep and crumbling from `ticked_at` to now. This is the state `/status` was already showing, so nothing surprising has happened yet.
 2. **Resolve the player's action.** It acts on the state the player decided from: spend hours, apply inputs and yield, roll the action's event.
 3. **Roll world events.** Roll for a raid over the elapsed time, then set `ticked_at` to now.
 4. **Write the log.** One row in `spoil_events` per thing that happened.
@@ -117,8 +120,8 @@ A config module holds every rule and number:
 - resources
 - action yields and the block multipliers
 - inputs and the food cost per hour
-- spoilage and decay rates
-- buildings (materials and work needed per level, effects)
+- decay rates per material (above storage capacity) and for defence
+- storage: build cost and work, capacity per material, upkeep per day, damage threshold for crumbling
 - raid rate and loss formula
 - the event tables
 - the hours rate and cap
@@ -146,8 +149,9 @@ CREATE TABLE spoil_community_stock (            -- food, wood, stone, scrap, def
 CREATE TABLE spoil_community_buildings (
   guild_id bigint NOT NULL REFERENCES spoil_communities ON DELETE CASCADE,
   building text NOT NULL,
-  level    integer NOT NULL DEFAULT 0,
-  progress double precision NOT NULL DEFAULT 0,  -- toward the next level
+  count    integer NOT NULL DEFAULT 0,             -- how many are standing
+  progress double precision NOT NULL DEFAULT 0,  -- work toward the next one
+  damage   double precision NOT NULL DEFAULT 0,  -- unpaid upkeep, toward crumbling
   PRIMARY KEY (guild_id, building)
 );
 
