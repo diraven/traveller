@@ -77,8 +77,7 @@ Each action has a base yield per hour. Longer blocks pay more per hour: 2h ×1, 
 - **Defence** wears down linearly per day. It is not a material and never goes into storage.
 - **Storage** is the only building. Each one holds a fixed amount of each material (food, wood, stone, scrap), so capacity is `storages × per-storage capacity`, per resource.
 - **Decay.** The part of each material within capacity doesn't decay. The part above it decays exponentially at that material's rate (food fastest). So `amount = capacity + (amount₀ − capacity) × e^(−rate × elapsed)` while above capacity, and unchanged at or below it. Nothing needs tracking separately: what's stored is just `min(amount, capacity)`.
-- **Upkeep.** Each storage consumes wood and stone per day, taken from the stockpile during catch-up. For each storage, its upkeep must stay below what it saves when full (capacity × the decay rates), so a well-used storage always pays for itself and an empty one doesn't.
-- **Crumbling.** Unpaid upkeep accumulates as damage. When damage reaches a set number of days of one storage's upkeep, one storage crumbles, the damage resets, and whatever no longer fits starts decaying. Paying upkeep in full doesn't repair past damage. Applying crumbling once per catch-up rather than at the exact moment is fine.
+- **Storages need no upkeep and never crumble** in the proof of concept. Once built, a storage just exists.
 - **Building.** `/do build` adds work toward the next storage and uses wood and stone per hour. When the work is done, the community has one more storage, and that's community news.
 - **Fractional amounts.** Stored unrounded, shown rounded down, so frequent small ticks lose nothing to rounding.
 
@@ -98,7 +97,7 @@ Each action has a base yield per hour. Longer blocks pay more per hour: 2h ×1, 
 
 One transaction, with the community row locked (`SELECT … FOR UPDATE`) so simultaneous actions serialize:
 
-1. **Catch up.** Apply hours regeneration, decay of unstored materials, defence decay, storage upkeep and crumbling from `ticked_at` to now. This is the state `/status` was already showing, so nothing surprising has happened yet.
+1. **Catch up.** Apply hours regeneration, decay of unstored materials and defence decay from `ticked_at` to now. This is the state `/status` was already showing, so nothing surprising has happened yet.
 2. **Resolve the player's action.** It acts on the state the player decided from: spend hours, apply inputs and yield, roll the action's event.
 3. **Roll world events.** Roll for a raid over the elapsed time, then set `ticked_at` to now.
 4. **Write the log.** One row in `spoil_events` per thing that happened.
@@ -121,7 +120,7 @@ A config module holds every rule and number:
 - action yields and the block multipliers
 - inputs and the food cost per hour
 - decay rates per material (above storage capacity) and for defence
-- storage: build cost and work, capacity per material, upkeep per day, damage threshold for crumbling
+- storage: build cost and work, capacity per material
 - raid rate and loss formula
 - the event tables
 - the hours rate and cap
@@ -151,7 +150,6 @@ CREATE TABLE spoil_community_buildings (
   building text NOT NULL,
   count    integer NOT NULL DEFAULT 0,             -- how many are standing
   progress double precision NOT NULL DEFAULT 0,  -- work toward the next one
-  damage   double precision NOT NULL DEFAULT 0,  -- unpaid upkeep, toward crumbling
   PRIMARY KEY (guild_id, building)
 );
 
