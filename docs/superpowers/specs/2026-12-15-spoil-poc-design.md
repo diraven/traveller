@@ -51,10 +51,10 @@ Also rejected along the way:
 
 ### Commands
 
-- **`/do <action> hours:<2|4|8|16>`** spends hours on an action. Actions: `hunt` (food), `chop` (wood), `mine` (stone), `scavenge` (a little of everything, mostly scrap), `guard` (defence), `build <building>` (progress on a building).
-- **`/status`** shows the community: stockpile, defence, buildings with progress, the caller's own hours. Read-only: it computes the current state for display, persists nothing and rolls nothing.
+- **`/do <action> hours:<2|4|8>`** spends hours on an action. Actions: `hunt` (food), `chop` (wood), `mine` (stone), `scavenge` (a little of everything, mostly scrap), `guard` (defence), `build <building>` (progress on a building).
+- **`/status`** shows the community: stockpile, defence, buildings with progress, its last few events, the caller's own hours. Read-only: it computes the current state for display, persists nothing and rolls nothing.
 
-The first `/do` a user runs in a server makes that server their home community and creates their character. In any other server, `/do` refuses and names their home.
+The first `/do` a user runs in a server makes that server their home community and creates their character. In any other server, `/do` refuses and names their home. There is no confirmation step and no way to leave or start over in the proof of concept; the owner deletes a character by hand on request.
 
 ### Hours
 
@@ -64,7 +64,7 @@ The first `/do` a user runs in a server makes that server their home community a
 
 ### Yield
 
-Each action has a base yield per hour. Longer blocks pay more per hour: 2h ×1, 4h ×1.25, 8h ×1.5, 16h ×1.75. Chopping for 2 hours gives 2 wood; chopping for 16 gives 28.
+Each action has a base yield per hour. Longer blocks pay more per hour: 2h ×1, 4h ×1.25, 8h ×1.5. Chopping for 2 hours gives 2 wood; chopping for 8 gives 12. The longest block is one day's worth of hours, so a player who checks in every three days and one who acts the moment hours arrive (a script included) get the same best yield: three 8-hour blocks.
 
 ### Inputs
 
@@ -76,7 +76,7 @@ Each action has a base yield per hour. Longer blocks pay more per hour: 2h ×1, 
 
 - **Food** spoils at a small percentage of the stockpile per day.
 - **Defence** wears down linearly per day.
-- **Buildings** change the rates: the palisade raises the defence ceiling and slows its decay, the granary slows spoilage.
+- **Buildings** change the rates: the palisade raises the defence ceiling and slows its decay, the granary slows spoilage. The roster is fixed and small: the palisade, the granary and one or two more, each with a final level. Finishing a level is community news.
 - **Fractional amounts.** Stored unrounded, shown rounded down, so frequent small ticks lose nothing to rounding.
 
 ### Raids (random)
@@ -103,7 +103,7 @@ One transaction, with the community row locked (`SELECT … FOR UPDATE`) so simu
 ### Visibility
 
 - The **debrief** (what the player did, gained and spent, their hours left) is private: an ephemeral reply.
-- **Community news** (raids, finished buildings, notable events) is posted publicly in the channel where `/do` ran, without naming the player. It's a reply to a player's action, not an unprompted post.
+- **Community news** (raids, finished buildings, notable events) is a public follow-up to the same interaction, so it works in any channel without extra permissions. Discord shows who ran `/do`; anonymity is not a requirement for the proof of concept.
 - `/status` is ephemeral.
 
 ### Language
@@ -131,6 +131,7 @@ Tuning is a code change with tests. The database holds state only.
 ```sql
 CREATE TABLE spoil_communities (
   guild_id   bigint PRIMARY KEY,                -- no FK to guilds: see Retention
+  name       text NOT NULL,                     -- the server's name, refreshed on every /do
   ticked_at  timestamptz NOT NULL DEFAULT now(),
   created_at timestamptz NOT NULL DEFAULT now()
 );
@@ -170,6 +171,7 @@ CREATE TABLE spoil_events (                      -- append-only
 CREATE INDEX ON spoil_events (guild_id, created_at);
 ```
 
+- `name` lets `/do` name a player's home after the bot has left that server and its `guilds` row is gone.
 - Stock and buildings are stored as rows, so adding a resource or a building needs no migration.
 - `double precision` rather than `numeric`, because node-postgres returns `numeric` as a string.
 
