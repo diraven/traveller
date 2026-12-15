@@ -51,7 +51,7 @@ Also rejected along the way:
 
 ### Commands
 
-- **`/do <action> hours:<2|4|8>`** spends hours on an action. Actions: `hunt` (food), `chop` (wood), `mine` (stone), `scavenge` (a little of everything, mostly scrap), `guard` (defence), `build` (progress on the next storage).
+- **`/do <action> hours:<2|4|8>`** spends hours on an action. Actions: `hunt` (food), `chop` (wood), `mine` (stone), `scavenge` (a little of everything, mostly scrap), `guard` (defence), `build <storage|palisade>` (progress on the next building of that kind).
 - **`/status`** shows the community: stockpile, defence, buildings with progress, its last few events, the caller's own hours. Read-only: it computes the current state for display, persists nothing and rolls nothing.
 
 The first `/do` a user runs in a server makes that server their home community and creates their character. In any other server, `/do` refuses and names their home. There is no confirmation step and no way to leave or start over in the proof of concept; the owner deletes a character by hand on request.
@@ -69,16 +69,17 @@ Each action has a base yield per hour. Longer blocks pay more per hour: 2h ×1, 
 ### Inputs
 
 - **Food** is eaten by every action, per hour worked. Without enough food, the action runs at 50% efficiency.
-- **Other inputs are required.** Guard also uses scrap; build uses wood and stone. If they're missing, `/do` refuses before spending any hours and says what's needed.
+- **Other inputs are required.** Guard also uses scrap; building a storage uses wood and stone, a palisade wood only. If they're missing, `/do` refuses before spending any hours and says what's needed.
 - Hunt, chop, mine and scavenge need only food, so a broke community can always work its way out.
 
 ### Community upkeep (deterministic, catches up exactly)
 
 - **Defence** wears down linearly per day. It is not a material and never goes into storage.
-- **Storage** is the only building. Each one holds a fixed amount of each material (food, wood, stone, scrap), so capacity is `storages × per-storage capacity`, per resource.
+- **Buildings.** There are two, storage and palisade. A community can build several of each. Once built, a building just exists: no upkeep, no crumbling.
+- **Storage.** Each one holds a fixed amount of each material (food, wood, stone, scrap), so capacity is `storages × per-storage capacity`, per resource.
 - **Decay.** The part of each material within capacity doesn't decay. The part above it decays exponentially at that material's rate (food fastest). So `amount = capacity + (amount₀ − capacity) × e^(−rate × elapsed)` while above capacity, and unchanged at or below it. Nothing needs tracking separately: what's stored is just `min(amount, capacity)`.
-- **Storages need no upkeep and never crumble** in the proof of concept. Once built, a storage just exists.
-- **Building.** `/do build` adds work toward the next storage and uses wood and stone per hour. When the work is done, the community has one more storage, and that's community news.
+- **Palisade.** Each palisade adds a fixed amount of defence that never wears down, on top of the defence guards build up. Raids see the sum.
+- **Building.** `/do build <storage|palisade>` adds work toward the next building of that kind and uses its materials per hour. When the work is done, the community has one more, and that's community news.
 - **Fractional amounts.** Stored unrounded, shown rounded down, so frequent small ticks lose nothing to rounding.
 
 ### Raids (random)
@@ -121,6 +122,7 @@ A config module holds every rule and number:
 - inputs and the food cost per hour
 - decay rates per material (above storage capacity) and for defence
 - storage: build cost and work, capacity per material
+- palisade: build cost and work, defence per palisade
 - raid rate and loss formula
 - the event tables
 - the hours rate and cap
