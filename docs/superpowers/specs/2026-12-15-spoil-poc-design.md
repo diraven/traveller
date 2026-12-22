@@ -14,7 +14,7 @@ The prior art is the owner's earlier `/crab` command: one command, instant payof
 
 - Players return on their own to keep their community fed and protected, and to finish its buildings.
 - Members cooperate through one shared stockpile and shared buildings.
-- Nobody needs to be online at the same time, and absence is never punished: a quiet week costs progress, never the community.
+- Nobody needs to be online at the same time, and absence is never punished: a quiet week costs at most one raid, so at most one building, never the community.
 
 ## Non-goals
 
@@ -54,8 +54,8 @@ Also rejected along the way:
 
 ### Commands
 
-- **`/do <action> hours:<2|4|8>`** spends hours on an action. Actions: `hunt` (food), `chop` (wood), `mine` (stone), `scavenge` (a little of everything, mostly scrap), `guard` (defence), `build <storage|palisade>` (progress on the next building of that kind).
-- **`/status`** shows the community: stockpile, defence, buildings with progress, its last few events, how many survivors worked this week (a count, no names), the caller's own hours. Read-only: it computes the current state for display, persists nothing and rolls nothing.
+- **`/do <action> hours:<2|4|8>`** spends hours on an action. Actions: `hunt` (food), `chop` (wood), `mine` (stone), `scavenge` (a little of everything, mostly scrap), `guard` (defence), `build <storage|palisade>` (progress on the next building of that kind), `repair` (fixes the most damaged building).
+- **`/status`** shows the community: stockpile, defence, buildings with progress and damage, its last few events, how many survivors worked this week (a count, no names), the caller's own hours. Read-only: it computes the current state for display, persists nothing and rolls nothing.
 
 The first `/do` a user runs in a server makes that server their home community and creates their character. In any other server, `/do` refuses and names their home. There is no confirmation step and no way to leave or start over in the proof of concept; the owner deletes a character by hand on request.
 
@@ -72,13 +72,13 @@ Each action has a base yield per hour. Longer blocks pay more per hour: 2h ×1, 
 ### Inputs
 
 - **Food** is eaten by every action, per hour worked. Without enough food, the action runs at 50% efficiency.
-- **Other inputs are required.** Guard also uses scrap; building a storage uses wood and stone, a palisade wood only, in proportion to the work done. If they're missing, `/do` refuses before spending any hours and says what's needed.
+- **Other inputs are required.** Guard also uses scrap; building a storage uses wood and stone, a palisade wood only, in proportion to the work done; repairing uses the same materials as the building. If they're missing, `/do` refuses before spending any hours and says what's needed.
 - Hunt, chop, mine and scavenge need only food, so a broke community can always work its way out.
 
 ### Community upkeep (deterministic, catches up exactly)
 
 - **Defence** wears down linearly per day. It is not a material and never goes into storage.
-- **Buildings.** There are two, storage and palisade. A community can build several of each. Once built, a building just exists: no upkeep, no crumbling.
+- **Buildings.** There are two, storage and palisade. A community can build several of each. A finished building needs no upkeep and doesn't wear down with time; only raids damage it.
 - **Storage.** Each one holds a fixed amount of each material (food, wood, stone, scrap), so capacity is `storages × per-storage capacity`, per resource.
 - **Decay.** The part of each material within capacity doesn't decay. The part above it decays exponentially at that material's rate (food fastest). So `amount = capacity + (amount₀ − capacity) × e^(−rate × elapsed)` while above capacity, and unchanged at or below it. Nothing needs tracking separately: what's stored is just `min(amount, capacity)`.
 - **Palisade.** Each palisade adds a fixed amount of defence that never wears down, on top of the defence guards build up. Raids see the sum.
@@ -91,10 +91,14 @@ Each action has a base yield per hour. Longer blocks pay more per hour: 2h ×1, 
 
 - The chance of a raid during a tick is `1 − e^(−rate × elapsed)`, where `elapsed` is the time since the community's last tick. Acting often doesn't raise the chance of being raided at least once in a week.
 - At most one raid per tick, so a community left alone for two weeks takes one raid when someone returns, not several. The flip side is that an active community sees more raids: at one per 3 days on average, about 2 a week with daily play against 0.9 with one weekly visit. That's accepted: it also produces far more.
-- A raid takes a share of the stockpile, `50% × 50 / (50 + defence)`, and undoes the same share of the work on unfinished buildings. Finished buildings are never touched. It also uses up some of the guards' defence.
-- Unfinished work is at risk because an efficient community spends its stock as fast as it gathers it: with only the stockpile at risk, simulated communities that ignored raids built faster than those that guarded.
-- Raiders came while the players were away, and the news says so. They can't take what the current action just brought in: for each material and each unfinished building, the loss is a share of the smaller of the amounts before and after the action.
+- A raid loots a share of the stockpile, `30% × 50 / (50 + defence)`, damages a finished building and uses up some of the guards' defence. Unfinished work is safe.
+- **Damage.** A raid damages one kind of building, picked at random in proportion to how many of each stand, by `60% × 50 / (50 + defence)`. Damage piles up on one building of each kind until it's repaired or reaches 100%, and then that building is destroyed. So an undefended building falls to the second raid, and a well-guarded one takes four or so.
+- **A destroyed storage takes its contents with it.** Stored goods, the part of each material within capacity, count as spread evenly over the storages, so losing one of three loses a third of them. Goods above capacity lie outside, so they only face looting and decay. The next building is also cheaper again, which lets a community recover.
+- **Repair.** `/do repair` fixes the most damaged building. Repairing 100% costs what the first building of that kind did, in work and materials, whatever the building cost, and a smaller repair costs its share. It refuses when nothing is damaged.
+- Damage and destruction are community news.
+- Raiders came while the players were away, and the news says so. They can't take what the current action just brought in: for each material, looting and a destroyed storage count from the smaller of the amounts before and after the action.
 - Storage protects against decay only, not raids: raids loot stored and unstored materials alike, and defence is what protects against them.
+- One hit destroying a building was rejected: a simulated community of 3 that never guards or repairs then ends the month with nothing standing about 9% of the time, against 2% with the rule above.
 
 ### Lucky and unlucky events
 
@@ -114,16 +118,16 @@ One transaction, with the community row locked (`SELECT … FOR UPDATE`) so simu
 ### Visibility
 
 - The **debrief** (what the player did, gained and spent, their hours left) is private: an ephemeral reply.
-- **Community news** (raids, finished buildings, notable events) is a public follow-up to the same interaction, so it works in any channel without extra permissions. Discord shows who ran `/do`; anonymity is not a requirement for the proof of concept.
+- **Community news** (raids, finished and destroyed buildings, notable events) is a public follow-up to the same interaction, so it works in any channel without extra permissions. Discord shows who ran `/do`; anonymity is not a requirement for the proof of concept.
 - `/status` is ephemeral.
 
 ### Event log
 
 The log has to be enough to tune the numbers later, so `details` holds, besides `rules` (a version number of the config module, raised with every tuning change):
 
-- `action`: the action, hours spent, hours left, efficiency, inputs used, amounts gained, days since the last tick, and the stock, defence and building progress before it.
+- `action`: the action, hours spent, hours left, efficiency, inputs used, amounts gained, days since the last tick, and the stock, defence, building progress and damage before it.
 - `event`: which event and what it changed.
-- `raid`: days since the last tick, defence before and after, what was lost of each material and of building progress.
+- `raid`: days since the last tick, defence before and after, what was looted, which building was damaged and by how much, and, if it was destroyed, what was lost inside.
 - `build`: the kind and the community's new building count.
 - `refused`: the action, hours asked for and what was missing. A refused `/do` writes this row and changes nothing else, and it doesn't count as acting. Refusals for being in the wrong server aren't logged.
 
@@ -144,7 +148,8 @@ A config module holds every rule and number:
 - storage: base build cost and work, capacity per material
 - palisade: base build cost and work, defence per palisade
 - the building cost growth
-- raid rate and loss formula
+- raid rate, loot and damage formulas
+- repair cost
 - the event tables
 - the hours rate and cap
 - starting stock
@@ -168,6 +173,8 @@ Checked by simulating 30 days with 3, 5, 20 and 100 players who act daily, every
 | Palisade | 10 defence |
 | Decay above capacity, per day | food 10%, wood 3%, scrap 2%, stone 1% |
 | Raids | one per 3 days on average, using up 25% of the guards' defence |
+| Raid loot and damage | 30% and 60% with no defence, half that at 50 defence |
+| Full repair | 12 work, plus the materials of a first building of that kind |
 | Starting stock | 30 food, 12 wood, 12 stone, 4 scrap |
 | Lucky and unlucky events | 2% chance per hour spent, about 5 of a material gained or 4 lost |
 
@@ -175,10 +182,18 @@ Checked by simulating 30 days with 3, 5, 20 and 100 players who act daily, every
 | --- | --- | --- | --- |
 | 3 | after 4 days | 1 | 4 |
 | 5 | after 2 days | 2 | 5 |
-| 20 | on day 1 | 5 | 8 |
-| 100 | on day 1 | 9 | 12 |
+| 20 | on day 1 | 6 | 9 |
+| 100 | on day 1 | 9 | 13 |
 
-Raids cost these communities about a fifth of what they make, or about a third for 5 players who never guard. Guarding pays off only slightly in buildings, so watch it first when tuning.
+Raids are felt but survivable. Buildings standing after 30 days, with destroyed buildings per month in brackets:
+
+| Players (mixed) | Guard and repair | Repair only | Neither |
+| --- | --- | --- | --- |
+| 3 | 3.8 (0.0) | 3.1 (1.0) | 2.9 (3.1) |
+| 5 | 5.4 (0.0) | 5.1 (0.4) | 4.4 (2.8) |
+| 20 | 9.0 (0.0) | 9.0 (0.1) | 7.5 (2.6) |
+
+If four of five daily players leave for two weeks and one stays, that one player usually holds everything. If nobody guards or repairs, about one such community in four loses two or more buildings in those two weeks.
 
 ### Schema
 
@@ -202,6 +217,7 @@ CREATE TABLE spoil_community_buildings (
   building text NOT NULL,
   count    integer NOT NULL DEFAULT 0,             -- how many are standing
   progress double precision NOT NULL DEFAULT 0,  -- finished share of the next one, 0 to 1
+  damage   double precision NOT NULL DEFAULT 0,  -- of the one damaged building, 0 to 1
   PRIMARY KEY (guild_id, building)
 );
 
