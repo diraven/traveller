@@ -55,7 +55,7 @@ Also rejected along the way:
 ### Commands
 
 - **`/do <action> hours:<2|4|8>`** spends hours on an action. Actions: `hunt` (food), `chop` (wood), `mine` (stone), `scavenge` (a little of everything, mostly scrap), `guard` (defence), `build <storage|palisade>` (progress on the next building of that kind), `repair` (fixes the most damaged building).
-- **`/status`** shows the community: stockpile, defence, buildings with progress and damage, its last few events, how many survivors worked this week (a count, no names), the caller's own hours. Read-only: it computes the current state for display, persists nothing and rolls nothing.
+- **`/status`** shows the community: stockpile, defence, buildings with progress and health, its last few events, how many survivors worked this week (a count, no names), the caller's own hours. Read-only: it computes the current state for display, persists nothing and rolls nothing.
 
 The first `/do` a user runs in a server makes that server their home community and creates their character. In any other server, `/do` refuses and names their home. There is no confirmation step and no way to leave or start over in the proof of concept; the owner deletes a character by hand on request.
 
@@ -92,9 +92,9 @@ Each action has a base yield per hour. Longer blocks pay more per hour: 2h ×1, 
 - The chance of a raid during a tick is `1 − e^(−rate × elapsed)`, where `elapsed` is the time since the community's last tick. Acting often doesn't raise the chance of being raided at least once in a week.
 - At most one raid per tick, so a community left alone for two weeks takes one raid when someone returns, not several. The flip side is that an active community sees more raids: at one per 3 days on average, about 2 a week with daily play against 0.9 with one weekly visit. That's accepted: it also produces far more.
 - A raid loots a share of the stockpile, `30% × 50 / (50 + defence)`, damages a finished building and uses up some of the guards' defence. Unfinished work is safe.
-- **Damage.** A raid damages one kind of building, picked at random in proportion to how many of each stand, by `60% × 50 / (50 + defence)`. Damage piles up on one building of each kind until it's repaired or reaches 100%, and then that building is destroyed. So an undefended building falls to the second raid, and a well-guarded one takes four or so.
+- **Health.** Every building has 100 health points. A raid picks a kind of building at random, in proportion to how many of each stand, and one building of that kind loses `60 × 50 / (50 + defence)` health. Raids keep hitting the same building of a kind until it's repaired or its health reaches 0, and then it's destroyed. So an undefended building falls to the second raid, and a well-guarded one takes four or so.
 - **A destroyed storage takes its contents with it.** Stored goods, the part of each material within capacity, count as spread evenly over the storages, so losing one of three loses a third of them. Goods above capacity lie outside, so they only face looting and decay. The next building is also cheaper again, which lets a community recover.
-- **Repair.** `/do repair` fixes the most damaged building. Repairing 100% costs what the first building of that kind did, in work and materials, whatever the building cost, and a smaller repair costs its share. It refuses when nothing is damaged.
+- **Repair.** `/do repair` fixes the most damaged building. Restoring all 100 health costs what the first building of that kind did, in work and materials, whatever the building cost, and a smaller repair costs its share. It refuses when nothing is damaged.
 - Damage and destruction are community news.
 - Raiders came while the players were away, and the news says so. They can't take what the current action just brought in: for each material, looting and a destroyed storage count from the smaller of the amounts before and after the action.
 - Storage protects against decay only, not raids: raids loot stored and unstored materials alike, and defence is what protects against them.
@@ -125,7 +125,7 @@ One transaction, with the community row locked (`SELECT … FOR UPDATE`) so simu
 
 The log has to be enough to tune the numbers later, so `details` holds, besides `rules` (a version number of the config module, raised with every tuning change):
 
-- `action`: the action, hours spent, hours left, efficiency, inputs used, amounts gained, days since the last tick, and the stock, defence, building progress and damage before it.
+- `action`: the action, hours spent, hours left, efficiency, inputs used, amounts gained, days since the last tick, and the stock, defence, building progress and health before it.
 - `event`: which event and what it changed.
 - `raid`: days since the last tick, defence before and after, what was looted, which building was damaged and by how much, and, if it was destroyed, what was lost inside.
 - `build`: the kind and the community's new building count.
@@ -160,38 +160,39 @@ Tuning is a code change with tests. The database holds state only.
 
 Checked by simulating 30 days with 3, 5, 20 and 100 players who act daily, every three days, weekly, or drop out. They play sensibly and spend everything they have, so real communities will be slower. All are meant to be retuned from the event log.
 
-| Rule | Value |
-| --- | --- |
-| Food eaten | 1 per hour |
-| Hunt, chop, mine | 2 food, 1 wood, 1 stone per hour |
-| Scavenge | 0.75 scrap and 0.15 of each other material per hour |
-| Guard | 3 defence per hour, uses 0.25 scrap per hour |
-| Guards' defence wears down | 2 per day |
-| First building | 12 work (one 8-hour block), plus 12 wood and 12 stone for a storage or 24 wood for a palisade |
-| Cost growth | ×1.5 per building |
-| Storage capacity | 50 of each material |
-| Palisade | 10 defence |
-| Decay above capacity, per day | food 10%, wood 3%, scrap 2%, stone 1% |
-| Raids | one per 3 days on average, using up 25% of the guards' defence |
-| Raid loot and damage | 30% and 60% with no defence, half that at 50 defence |
-| Full repair | 12 work, plus the materials of a first building of that kind |
-| Starting stock | 30 food, 12 wood, 12 stone, 4 scrap |
-| Lucky and unlucky events | 2% chance per hour spent, about 5 of a material gained or 4 lost |
+| Rule                          | Value                                                                                         |
+| ----------------------------- | --------------------------------------------------------------------------------------------- |
+| Food eaten                    | 1 per hour                                                                                    |
+| Hunt, chop, mine              | 2 food, 1 wood, 1 stone per hour                                                              |
+| Scavenge                      | 0.75 scrap and 0.15 of each other material per hour                                           |
+| Guard                         | 3 defence per hour, uses 0.25 scrap per hour                                                  |
+| Guards' defence wears down    | 2 per day                                                                                     |
+| First building                | 12 work (one 8-hour block), plus 12 wood and 12 stone for a storage or 24 wood for a palisade |
+| Cost growth                   | ×1.5 per building                                                                             |
+| Storage capacity              | 50 of each material                                                                           |
+| Palisade                      | 10 defence                                                                                    |
+| Decay above capacity, per day | food 10%, wood 3%, scrap 2%, stone 1%                                                         |
+| Raids                         | one per 3 days on average, using up 25% of the guards' defence                                |
+| Building health               | 100                                                                                           |
+| Raid loot and damage          | 30% of the stock and 60 health with no defence, half that at 50 defence                       |
+| Full repair                   | 12 work, plus the materials of a first building of that kind                                  |
+| Starting stock                | 30 food, 15 wood, 15 stone, 4 scrap                                                           |
+| Lucky and unlucky events      | 2% chance per hour spent, about 5 of a material gained or 4 lost                              |
 
 | Players (mixed) | First building | Buildings after 7 days | After 30 days |
-| --- | --- | --- | --- |
-| 3 | after 4 days | 1 | 4 |
-| 5 | after 2 days | 2 | 5 |
-| 20 | on day 1 | 6 | 9 |
-| 100 | on day 1 | 9 | 13 |
+| --------------- | -------------- | ---------------------- | ------------- |
+| 3               | after 4 days   | 1                      | 4             |
+| 5               | after 2 days   | 2                      | 5             |
+| 20              | on day 1       | 6                      | 9             |
+| 100             | on day 1       | 9                      | 13            |
 
 Raids are felt but survivable. Buildings standing after 30 days, with destroyed buildings per month in brackets:
 
-| Players (mixed) | Guard and repair | Repair only | Neither |
-| --- | --- | --- | --- |
-| 3 | 3.8 (0.0) | 3.1 (1.0) | 2.9 (3.1) |
-| 5 | 5.4 (0.0) | 5.1 (0.4) | 4.4 (2.8) |
-| 20 | 9.0 (0.0) | 9.0 (0.1) | 7.5 (2.6) |
+| Players (mixed) | Guard and repair | Repair only | Neither   |
+| --------------- | ---------------- | ----------- | --------- |
+| 3               | 3.8 (0.0)        | 3.1 (1.0)   | 2.9 (3.1) |
+| 5               | 5.4 (0.0)        | 5.1 (0.4)   | 4.4 (2.8) |
+| 20              | 9.0 (0.0)        | 9.0 (0.1)   | 7.5 (2.6) |
 
 If four of five daily players leave for two weeks and one stays, that one player usually holds everything. If nobody guards or repairs, about one such community in four loses two or more buildings in those two weeks.
 
@@ -217,7 +218,7 @@ CREATE TABLE spoil_community_buildings (
   building text NOT NULL,
   count    integer NOT NULL DEFAULT 0,             -- how many are standing
   progress double precision NOT NULL DEFAULT 0,  -- finished share of the next one, 0 to 1
-  damage   double precision NOT NULL DEFAULT 0,  -- of the one damaged building, 0 to 1
+  health   double precision NOT NULL DEFAULT 100,  -- of the one building raids are wearing down
   PRIMARY KEY (guild_id, building)
 );
 
