@@ -6,17 +6,20 @@ Spoil is a planned multiplayer, asynchronous survival RPG (design docs in the `d
 
 Each Discord server is a community of survivors in the ruins of the modern world. Members spend their daily hours on actions (hunting, chopping wood, scavenging, standing guard, building) that feed a shared stockpile, while unstored resources rot, defence wears down and raiders strike. The question it answers: will a server's members keep coming back to look after something they share? Everything bigger (skills, crafting, locations, cooperation between communities) builds on a yes.
 
+**It's a yes if**, in at least one server, three or more people act in both the third and the fourth week after that server's first `/do`. The event log answers it.
+
 The prior art is the owner's earlier `/crab` command: one command, instant payoff, and people kept using it. The proof of concept aims for that weight, one command and a quick reply, with a shared goal behind it.
 
 ## Goals
 
 - Players return on their own to keep their community fed and protected, and to finish its buildings.
-- Specialization pays: spending a long block on one action beats splitting time across several, so members naturally split the work.
+- Members cooperate through one shared stockpile and shared buildings.
 - Nobody needs to be online at the same time, and absence is never punished: a quiet week costs progress, never the community.
 
 ## Non-goals
 
 - PvP and communities interacting with each other.
+- Specialization. One player can hunt one day and chop the next, both at the best rate; rewarding a role needs skills, which come later.
 - Skills, crafting, items and gear, locations and travel, personal conditions such as sleep or exhaustion.
 - Images and cards. Replies are text and Discord components.
 - Moving a character between communities.
@@ -25,7 +28,7 @@ The prior art is the owner's earlier `/crab` command: one command, instant payof
 
 - **Chore-ware.** Upkeep with nothing to aim for. Buildings and lucky events exist to prevent it.
 - **Spiral of death.** A hungry community must never become unable to recover.
-- **Grinding beats playing.** A script that acts constantly must gain nothing over a human who spends their hours once every three days.
+- **Grinding beats playing.** A script that acts constantly must gain nothing over a human who spends their hours on time, and little over one who checks in every three days.
 
 ## Constraints
 
@@ -52,7 +55,7 @@ Also rejected along the way:
 ### Commands
 
 - **`/do <action> hours:<2|4|8>`** spends hours on an action. Actions: `hunt` (food), `chop` (wood), `mine` (stone), `scavenge` (a little of everything, mostly scrap), `guard` (defence), `build <storage|palisade>` (progress on the next building of that kind).
-- **`/status`** shows the community: stockpile, defence, buildings with progress, its last few events, the caller's own hours. Read-only: it computes the current state for display, persists nothing and rolls nothing.
+- **`/status`** shows the community: stockpile, defence, buildings with progress, its last few events, how many survivors worked this week (a count, no names), the caller's own hours. Read-only: it computes the current state for display, persists nothing and rolls nothing.
 
 The first `/do` a user runs in a server makes that server their home community and creates their character. In any other server, `/do` refuses and names their home. There is no confirmation step and no way to leave or start over in the proof of concept; the owner deletes a character by hand on request.
 
@@ -64,12 +67,12 @@ The first `/do` a user runs in a server makes that server their home community a
 
 ### Yield
 
-Each action has a base yield per hour. Longer blocks pay more per hour: 2h ×1, 4h ×1.25, 8h ×1.5. Chopping for 2 hours gives 2 wood; chopping for 8 gives 12. The longest block is one day's worth of hours, so a player who checks in every three days and one who acts the moment hours arrive (a script included) get the same best yield: three 8-hour blocks.
+Each action has a base yield per hour. Longer blocks pay more per hour: 2h ×1, 4h ×1.25, 8h ×1.5. Chopping for 2 hours gives 2 wood; chopping for 8 gives 12. The longest block is one day's worth of hours, so a player who checks in every three days and one who acts the moment hours arrive (a script included) get the same best yield: three 8-hour blocks. Coming later than that loses the hours above the cap.
 
 ### Inputs
 
 - **Food** is eaten by every action, per hour worked. Without enough food, the action runs at 50% efficiency.
-- **Other inputs are required.** Guard also uses scrap; building a storage uses wood and stone, a palisade wood only. If they're missing, `/do` refuses before spending any hours and says what's needed.
+- **Other inputs are required.** Guard also uses scrap; building a storage uses wood and stone, a palisade wood only, in proportion to the work done. If they're missing, `/do` refuses before spending any hours and says what's needed.
 - Hunt, chop, mine and scavenge need only food, so a broke community can always work its way out.
 
 ### Community upkeep (deterministic, catches up exactly)
@@ -79,14 +82,19 @@ Each action has a base yield per hour. Longer blocks pay more per hour: 2h ×1, 
 - **Storage.** Each one holds a fixed amount of each material (food, wood, stone, scrap), so capacity is `storages × per-storage capacity`, per resource.
 - **Decay.** The part of each material within capacity doesn't decay. The part above it decays exponentially at that material's rate (food fastest). So `amount = capacity + (amount₀ − capacity) × e^(−rate × elapsed)` while above capacity, and unchanged at or below it. Nothing needs tracking separately: what's stored is just `min(amount, capacity)`.
 - **Palisade.** Each palisade adds a fixed amount of defence that never wears down, on top of the defence guards build up. Raids see the sum.
-- **Building.** `/do build <storage|palisade>` adds work toward the next building of that kind and uses its materials per hour. When the work is done, the community has one more, and that's community news.
+- **Building.** `/do build <storage|palisade>` adds work toward the next building of that kind and uses its materials in proportion to that work. When the work is done, the community has one more, leftover work carries over, and that's community news.
+- **Rising cost.** Each building costs 1.5 times the last in work and materials: `base × 1.5ⁿ`, where `n` counts storages and palisades together. This is the only thing that scales with community size: a big community is ahead by a few buildings, not by twenty times as many. Raids don't scale with the number of players, so a newcomer is never a burden; they barely trouble a big community, which is accepted because the proof of concept tests small ones.
+- **Progress is a share.** It's stored as the finished share (0 to 1) of the next building, so finishing a building of the other kind raises the price of the remaining work without moving the progress back.
 - **Fractional amounts.** Stored unrounded, shown rounded down, so frequent small ticks lose nothing to rounding.
 
 ### Raids (random)
 
-- The chance of a raid during a tick is `1 − e^(−rate × elapsed)`, where `elapsed` is the time since the community's last tick. Acting often doesn't raise total risk over a week.
-- At most one raid per tick, so a community left alone for two weeks takes one raid when someone returns, not fourteen.
-- A raid takes a share of the stockpile that shrinks as defence grows, and uses up some defence. Storage protects against decay only, not raids: raids loot stored and unstored materials alike, and defence is what protects against them.
+- The chance of a raid during a tick is `1 − e^(−rate × elapsed)`, where `elapsed` is the time since the community's last tick. Acting often doesn't raise the chance of being raided at least once in a week.
+- At most one raid per tick, so a community left alone for two weeks takes one raid when someone returns, not several. The flip side is that an active community sees more raids: at one per 3 days on average, about 2 a week with daily play against 0.9 with one weekly visit. That's accepted: it also produces far more.
+- A raid takes a share of the stockpile, `50% × 50 / (50 + defence)`, and undoes the same share of the work on unfinished buildings. Finished buildings are never touched. It also uses up some of the guards' defence.
+- Unfinished work is at risk because an efficient community spends its stock as fast as it gathers it: with only the stockpile at risk, simulated communities that ignored raids built faster than those that guarded.
+- Raiders came while the players were away, and the news says so. They can't take what the current action just brought in: for each material and each unfinished building, the loss is a share of the smaller of the amounts before and after the action.
+- Storage protects against decay only, not raids: raids loot stored and unstored materials alike, and defence is what protects against them.
 
 ### Lucky and unlucky events
 
@@ -100,14 +108,26 @@ One transaction, with the community row locked (`SELECT … FOR UPDATE`) so simu
 
 1. **Catch up.** Apply hours regeneration, decay of unstored materials and defence decay from `ticked_at` to now. This is the state `/status` was already showing, so nothing surprising has happened yet.
 2. **Resolve the player's action.** It acts on the state the player decided from: spend hours, apply inputs and yield, roll the action's event.
-3. **Roll world events.** Roll for a raid over the elapsed time, then set `ticked_at` to now.
-4. **Write the log.** One row in `spoil_events` per thing that happened.
+3. **Roll world events.** Roll for a raid over the elapsed time, sparing what step 2 brought in, then set `ticked_at` to now.
+4. **Write the log.** One row in `spoil_events` per thing that happened (see Event log).
 
 ### Visibility
 
 - The **debrief** (what the player did, gained and spent, their hours left) is private: an ephemeral reply.
 - **Community news** (raids, finished buildings, notable events) is a public follow-up to the same interaction, so it works in any channel without extra permissions. Discord shows who ran `/do`; anonymity is not a requirement for the proof of concept.
 - `/status` is ephemeral.
+
+### Event log
+
+The log has to be enough to tune the numbers later, so `details` holds, besides `rules` (a version number of the config module, raised with every tuning change):
+
+- `action`: the action, hours spent, hours left, efficiency, inputs used, amounts gained, days since the last tick, and the stock, defence and building progress before it.
+- `event`: which event and what it changed.
+- `raid`: days since the last tick, defence before and after, what was lost of each material and of building progress.
+- `build`: the kind and the community's new building count.
+- `refused`: the action, hours asked for and what was missing. A refused `/do` writes this row and changes nothing else, and it doesn't count as acting. Refusals for being in the wrong server aren't logged.
+
+It shows who returns, what they choose, what they run short of and where they stop. It can't show what's fun, so the owner asks players directly.
 
 ### Language
 
@@ -121,14 +141,44 @@ A config module holds every rule and number:
 - action yields and the block multipliers
 - inputs and the food cost per hour
 - decay rates per material (above storage capacity) and for defence
-- storage: build cost and work, capacity per material
-- palisade: build cost and work, defence per palisade
+- storage: base build cost and work, capacity per material
+- palisade: base build cost and work, defence per palisade
+- the building cost growth
 - raid rate and loss formula
 - the event tables
 - the hours rate and cap
 - starting stock
 
 Tuning is a code change with tests. The database holds state only.
+
+### Starting numbers
+
+Checked by simulating 30 days with 3, 5, 20 and 100 players who act daily, every three days, weekly, or drop out. They play sensibly and spend everything they have, so real communities will be slower. All are meant to be retuned from the event log.
+
+| Rule | Value |
+| --- | --- |
+| Food eaten | 1 per hour |
+| Hunt, chop, mine | 2 food, 1 wood, 1 stone per hour |
+| Scavenge | 0.75 scrap and 0.15 of each other material per hour |
+| Guard | 3 defence per hour, uses 0.25 scrap per hour |
+| Guards' defence wears down | 2 per day |
+| First building | 12 work (one 8-hour block), plus 12 wood and 12 stone for a storage or 24 wood for a palisade |
+| Cost growth | ×1.5 per building |
+| Storage capacity | 50 of each material |
+| Palisade | 10 defence |
+| Decay above capacity, per day | food 10%, wood 3%, scrap 2%, stone 1% |
+| Raids | one per 3 days on average, using up 25% of the guards' defence |
+| Starting stock | 30 food, 12 wood, 12 stone, 4 scrap |
+| Lucky and unlucky events | 2% chance per hour spent, about 5 of a material gained or 4 lost |
+
+| Players (mixed) | First building | Buildings after 7 days | After 30 days |
+| --- | --- | --- | --- |
+| 3 | after 4 days | 1 | 4 |
+| 5 | after 2 days | 2 | 5 |
+| 20 | on day 1 | 5 | 8 |
+| 100 | on day 1 | 9 | 12 |
+
+Raids cost these communities about a fifth of what they make, or about a third for 5 players who never guard. Guarding pays off only slightly in buildings, so watch it first when tuning.
 
 ### Schema
 
@@ -151,7 +201,7 @@ CREATE TABLE spoil_community_buildings (
   guild_id bigint NOT NULL REFERENCES spoil_communities ON DELETE CASCADE,
   building text NOT NULL,
   count    integer NOT NULL DEFAULT 0,             -- how many are standing
-  progress double precision NOT NULL DEFAULT 0,  -- work toward the next one
+  progress double precision NOT NULL DEFAULT 0,  -- finished share of the next one, 0 to 1
   PRIMARY KEY (guild_id, building)
 );
 
@@ -168,7 +218,7 @@ CREATE TABLE spoil_events (                      -- append-only
   id           bigserial PRIMARY KEY,
   guild_id     bigint NOT NULL REFERENCES spoil_communities ON DELETE CASCADE,
   character_id uuid,                             -- spoil_characters.public_id, no FK
-  kind         text  NOT NULL,                   -- action | event | raid | build
+  kind         text  NOT NULL,                   -- action | event | raid | build | refused
   details      jsonb NOT NULL,
   created_at   timestamptz NOT NULL DEFAULT now()
 );
@@ -183,7 +233,7 @@ CREATE INDEX ON spoil_events (guild_id, created_at);
 
 - **Communities survive the bot leaving a server.** There is no foreign key to `guilds`, so traveller's guild reconciliation deletes its own rows and leaves game state alone. If the bot comes back, the community is still there. The owner deletes communities by hand if needed.
 - **Events are pseudonymous.** They reference a character by `public_id`, never by Discord user ID, and `details` never holds Discord IDs or names. Deleting a character's row on request removes the only link between its events and a Discord user. The event log is generated game data and is kept.
-- **PRIVACY.md gains a section:** stored game data (characters tied to Discord user IDs, community state, a pseudonymous event log), that it's kept after the bot leaves a server, and that deleting your character on request unlinks the log.
+- **PRIVACY.md** limits its promise to delete a server's records when the bot is removed to configuration records, says game data is an exception, and gains a section: stored game data (characters tied to Discord user IDs, community state, a pseudonymous event log), that it's kept after the bot leaves a server, and that deleting your character on request unlinks the log.
 
 ## Open setting questions
 
@@ -193,7 +243,8 @@ CREATE INDEX ON spoil_events (guild_id, created_at);
 
 ## Left to the builder
 
-- All tuning numbers: base yields, food per hour, spoilage, decay, raid rate and losses, building costs, starting stock, event chances. Start from the shapes above and aim for a community of 3 to 5 active players being able to hold steady and slowly build.
+- Adjusting the starting numbers, as long as a community of 3 to 5 active players can hold steady and slowly build, and guarding stays worth its hours.
+- Database access for handlers: `Context.db` only offers single queries, and `/do` needs a transaction on one connection.
 - Layout of the debrief and `/status`: embeds or the newer components, and whether `/do` uses subcommands or an action option.
 - Module structure under `src/`. Keep the catch-up, the action resolution and the raid as pure functions with an injected clock and random source, so Vitest covers them without a database.
 - Event text: a handful of events per action is enough.
