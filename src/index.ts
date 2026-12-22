@@ -17,6 +17,7 @@ import pg from "pg";
 import {
 	BANS_SHARING_COMMAND,
 	COMMANDS,
+	DO_COMMAND,
 	FAQ_COMMAND,
 	KUDOS_GIVE_COMMAND,
 	KUDOS_GIVE_USER_COMMAND,
@@ -24,6 +25,7 @@ import {
 	RUSNI_PYZDA_COMMAND,
 	SHARE_BAN_USER_COMMAND,
 	SLAP_COMMAND,
+	STATUS_COMMAND,
 	VERIFICATION_COMMAND,
 	VERIFY_COMMAND,
 } from "./commands.ts";
@@ -60,10 +62,14 @@ import {
 } from "./handlers/kudos.ts";
 import { rusniPyzda } from "./handlers/rusni_pyzda.ts";
 import { slap } from "./handlers/slap.ts";
+import { spoilDo, spoilStatus } from "./handlers/spoil.ts";
 import { verification, verify } from "./handlers/verification.ts";
 import { migrate } from "./migrate.ts";
 import { captureError, captureFatal } from "./sentry.ts";
 import { closeSiteCards } from "./site_card.ts";
+
+const pool = new pg.Pool({ connectionString: config.databaseUrl });
+const ctx: Context = { db: pool };
 
 const CHAT_INPUT_HANDLERS: Record<string, CommandHandler> = {
 	[FAQ_COMMAND.name]: faq,
@@ -74,6 +80,8 @@ const CHAT_INPUT_HANDLERS: Record<string, CommandHandler> = {
 	[BANS_SHARING_COMMAND.name]: bansSharing,
 	[KUDOS_GIVE_COMMAND.name]: kudosGive,
 	[KUDOS_SHOW_COMMAND.name]: kudosShow,
+	[DO_COMMAND.name]: spoilDo(pool),
+	[STATUS_COMMAND.name]: spoilStatus,
 };
 
 const USER_COMMAND_HANDLERS: Record<string, UserCommandHandler> = {
@@ -87,9 +95,6 @@ const BUTTON_HANDLERS: Record<string, ButtonHandler> = {
 	[SHARE_BUTTON_ID]: shareButton,
 	[NO_SHARE_BUTTON_ID]: noShareButton,
 };
-
-const pool = new pg.Pool({ connectionString: config.databaseUrl });
-const ctx: Context = { db: pool };
 
 const client = new Client({
 	// GuildModeration is what makes Discord send audit log entries, which is how

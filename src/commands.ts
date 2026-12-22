@@ -15,6 +15,7 @@ import {
 } from "discord.js";
 
 import { FAQ_ENTRIES } from "./faq_entries.ts";
+import { ACTIONS, type Action, BLOCKS, BUILDINGS } from "./spoil/config.ts";
 
 /** Every command is installed on servers only and usable inside servers only. */
 const GUILD_ONLY: Pick<
@@ -228,6 +229,57 @@ export const KUDOS_SHOW_COMMAND: RESTPostAPIChatInputApplicationCommandsJSONBody
 		],
 	};
 
+const ACTION_DESCRIPTIONS: Record<Action, string> = {
+	hunt: "Bring in food",
+	chop: "Chop wood",
+	mine: "Mine stone",
+	scavenge: "Search the ruins, mostly for scrap",
+	guard: "Raise the community's defence, for a little scrap",
+	build: "Work on the community's next building",
+	repair: "Repair the most damaged building",
+};
+
+/** The Spoil game: each action is a subcommand, so only `build` asks what. */
+export const DO_COMMAND: RESTPostAPIChatInputApplicationCommandsJSONBody = {
+	...CHAT_INPUT,
+	name: "do",
+	description: "Spend your hours on something for your community",
+	options: ACTIONS.map((action) => ({
+		type: ApplicationCommandOptionType.Subcommand,
+		name: action,
+		description: ACTION_DESCRIPTIONS[action],
+		options: [
+			...(action === "build"
+				? [
+						{
+							type: ApplicationCommandOptionType.String as const,
+							name: "what",
+							description: "Which building",
+							choices: BUILDINGS.map((name) => ({ name, value: name })),
+							required: true,
+						},
+					]
+				: []),
+			{
+				type: ApplicationCommandOptionType.Integer as const,
+				name: "hours",
+				description: "For how long. Longer gets more done per hour",
+				choices: Object.keys(BLOCKS).map((name) => ({
+					name,
+					value: Number(name),
+				})),
+				required: true,
+			},
+		],
+	})),
+};
+
+export const STATUS_COMMAND: RESTPostAPIChatInputApplicationCommandsJSONBody = {
+	...CHAT_INPUT,
+	name: "status",
+	description: "See how your community is doing",
+};
+
 export const COMMANDS: RESTPostAPIApplicationCommandsJSONBody[] = [
 	FAQ_COMMAND,
 	SLAP_COMMAND,
@@ -239,4 +291,6 @@ export const COMMANDS: RESTPostAPIApplicationCommandsJSONBody[] = [
 	KUDOS_GIVE_COMMAND,
 	KUDOS_GIVE_USER_COMMAND,
 	KUDOS_SHOW_COMMAND,
+	DO_COMMAND,
+	STATUS_COMMAND,
 ];

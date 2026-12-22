@@ -6,7 +6,7 @@ Runs as a gateway client on a VPS, deployed with Coolify. State lives in Postgre
 
 Node runs the TypeScript sources directly by stripping types, so there is no build step and no compiler in the runtime image.
 
-Commands: `/faq`, `/slap`, `/rusni_pyzda`, `/verify`, `/verification`, `/bans_sharing`, `/kudos` and `/kudos_show` (achievement badges from [kudos](https://kudos.diraven.com), made in a form), plus "Поширити бан" and "Вручити досягнення" entries in a user's right-click "Apps" menu. The dictionary commands were dropped: sum.in.ua is unreachable and sum20ua.com put a captcha in front of its API.
+Commands: `/faq`, `/slap`, `/rusni_pyzda`, `/verify`, `/verification`, `/bans_sharing`, `/kudos` and `/kudos_show` (achievement badges from [kudos](https://kudos.diraven.com), made in a form), `/do` and `/status` (Spoil, a community survival game), plus "Поширити бан" and "Вручити досягнення" entries in a user's right-click "Apps" menu. The dictionary commands were dropped: sum.in.ua is unreachable and sum20ua.com put a captcha in front of its API.
 
 # Development
 
@@ -35,6 +35,10 @@ Commit hooks install themselves with `pnpm install` (lefthook). Releases: publis
 Plain SQL migrations in `migrations/`, applied in filename order and recorded in `schema_migrations`. The bot applies pending migrations at startup, so a deploy needs no separate step.
 
 Snowflakes live in `bigint` columns. node-postgres returns `bigint` as a string, which is what the code wants: they exceed 2^53 and JavaScript numbers would corrupt them. Note that `id_` means different things per table - the guild snowflake in `guilds`, the banned user's snowflake in `bans_sharing_bans`, and a surrogate `bigserial` in `bans_sharing_trusted_moderators`.
+
+# Spoil
+
+Each server is a community that members feed, build up and defend with `/do`; the design is in `docs/superpowers/specs/2026-12-15-spoil-poc-design.md`. The code is in `src/spoil/`: `config.ts` holds every number, `rules.ts` the rules as pure functions, `store.ts` the database, and `text.ts` every string. To tune the game, change `config.ts` and raise `RULES_VERSION`, which is logged with every event in `spoil_events`.
 
 # Deployment
 

@@ -202,6 +202,7 @@ export interface FakeInteractionOptions {
 	commandName?: string;
 	subcommand?: string;
 	strings?: Record<string, string>;
+	integers?: Record<string, number>;
 	users?: Record<string, FakeUser>;
 	roles?: Record<string, { id: string }>;
 	channels?: Record<string, { id: string }>;
@@ -237,6 +238,13 @@ export function fakeInteraction(options: FakeInteractionOptions = {}) {
 				const value = options.strings?.[name] ?? null;
 				if (!value && required) {
 					throw new Error(`Missing required string option ${name}.`);
+				}
+				return value;
+			},
+			getInteger: (name: string, required?: boolean) => {
+				const value = options.integers?.[name] ?? null;
+				if (value === null && required) {
+					throw new Error(`Missing required integer option ${name}.`);
 				}
 				return value;
 			},
