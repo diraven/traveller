@@ -218,3 +218,31 @@ export async function claimBan(
 export async function releaseBan(db: Queryable, userId: string): Promise<void> {
 	await db.query("DELETE FROM bans_sharing_bans WHERE id_ = $1", [userId]);
 }
+
+/**
+ * Runs `run` on one connection inside a transaction, committing what it did
+ * unless it throws.
+ */
+export async function transaction<T>(
+	pool: Pool,
+	run: (db: Queryable) => Promise<T>,
+): Promise<T> {
+	const client = await pool.connect();
+	let broken: Error | undefined;
+	try {
+		await client.query("BEGIN");
+		const result = await run(client);
+		await client.query("COMMIT");
+		return result;
+	} catch (error) {
+		try {
+			await client.query("ROLLBACK");
+		} catch (rollbackError) {
+			// The connection is unusable; keep it out of the pool.
+			broken = rollbackError as Error;
+		}
+		throw error;
+	} finally {
+		client.release(broken);
+	}
+}

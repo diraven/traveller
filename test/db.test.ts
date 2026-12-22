@@ -13,6 +13,8 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import * as db from "../src/db.ts";
 import { migrate } from "../src/migrate.ts";
+import type { Move } from "../src/spoil/rules.ts";
+import { readStatus, takeAction } from "../src/spoil/store.ts";
 
 const url = process.env.TEST_DATABASE_URL;
 const pool = url ? new pg.Pool({ connectionString: url }) : null;
@@ -28,7 +30,7 @@ describe.skipIf(!pool)("database", () => {
 	beforeEach(async () => {
 		await migrate(conn);
 		await conn.query(
-			"TRUNCATE guilds, bans_sharing_bans, bans_sharing_trusted_moderators",
+			"TRUNCATE guilds, bans_sharing_bans, bans_sharing_trusted_moderators, spoil_communities CASCADE",
 		);
 	});
 
@@ -185,5 +187,112 @@ describe.skipIf(!pool)("database", () => {
 			bans_sharing_channel_id: "3000",
 		});
 		expect(await db.listGuildIds(conn)).toEqual(["1"]);
+	});
+
+	describe("Spoil", () => {
+		const HUNT: Move = { action: "hunt", hours: 8 };
+		const at = (day: number) => new Date(Date.UTC(2026, 11, 1 + day));
+		const move = (
+			userId: string,
+			day: number,
+			what: Move = HUNT,
+			{ guildId = "1", roll = 0.999 } = {},
+		) =>
+			takeAction(conn, {
+				guildId,
+				guildName: `Server ${guildId}`,
+				userId,
+				move: what,
+				clock: () => at(day),
+				random: () => roll,
+			});
+
+		it("settles a newcomer and saves what the move changed", async () => {
+			expect(await move("10", 0)).toMatchObject({
+				status: "done",
+				newcomer: true,
+				hoursLeft: 0,
+			});
+			const { community, character, workers } = await readStatus(
+				conn,
+				"1",
+				"10",
+				at(0),
+			);
+			expect(community?.stock).toEqual({
+				food: 46,
+				wood: 15,
+				stone: 15,
+				scrap: 4,
+			});
+			expect(character).toEqual({ hours: 0, home: "Server 1", isHere: true });
+			expect(workers).toBe(1);
+		});
+
+		it("keeps the first server as home", async () => {
+			await move("10", 0);
+			expect(await move("10", 1, HUNT, { guildId: "2" })).toEqual({
+				status: "elsewhere",
+				home: "Server 1",
+			});
+			const { community } = await readStatus(conn, "2", "10", at(1));
+			expect(community).toBeNull();
+		});
+
+		it("gives one home to first moves made at once in two servers", async () => {
+			const reports = await Promise.all([
+				move("10", 0),
+				move("10", 0, HUNT, { guildId: "2" }),
+			]);
+			expect(reports.map((report) => report.status).sort()).toEqual([
+				"done",
+				"elsewhere",
+			]);
+		});
+
+		it("loses nothing when many members act at once", async () => {
+			const users = Array.from({ length: 12 }, (_, i) => String(100 + i));
+			await Promise.all(users.map((user) => move(user, 0)));
+			const { community } = await readStatus(conn, "1", "100", at(0));
+			// 24 food in and 8 eaten, twelve times over.
+			expect(community?.stock.food).toBe(30 + 12 * 16);
+		});
+
+		it("logs a refusal and changes nothing else", async () => {
+			await move("10", 0);
+			const before = await readStatus(conn, "1", "10", at(0));
+			expect(await move("10", 0)).toMatchObject({
+				status: "refused",
+				refusal: { reason: "hours", missing: 8 },
+			});
+			expect(await readStatus(conn, "1", "10", at(0))).toEqual(before);
+			const { rows } = await conn.query(
+				"SELECT kind FROM spoil_events ORDER BY id",
+			);
+			expect(rows.map((row) => row.kind)).toEqual(["action", "refused"]);
+		});
+
+		it("logs raids and events for everyone, without Discord ids", async () => {
+			const userId = "1234567890123456789";
+			await move(userId, 0);
+			// Every roll succeeds: an event and a raid.
+			await move(userId, 1, HUNT, { roll: 0 });
+			const { news } = await readStatus(conn, "1", userId, at(1));
+			expect(news.map((item) => item.kind)).toEqual(["raid", "event"]);
+
+			const { rows } = await conn.query<{ log: string }>(
+				"SELECT string_agg(row_to_json(e)::text, ' ') AS log FROM spoil_events e",
+			);
+			expect(rows[0]?.log).not.toContain(userId);
+			expect(rows[0]?.log).toContain('"rules"');
+		});
+
+		it("outlives the server's own records", async () => {
+			await db.upsertGuild(conn, "1", "Server 1");
+			await move("10", 0);
+			await db.deleteGuild(conn, "1");
+			const { community } = await readStatus(conn, "1", "10", at(0));
+			expect(community).not.toBeNull();
+		});
 	});
 });
