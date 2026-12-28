@@ -14,9 +14,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The Coolify service runs ghcr.io/diraven/traveller:latest, so a release
-      # pushes that tag, plus the version for rolling back. The service is
-      # redeployed from Coolify itself, which pulls the new image.
+      # The Railway service runs ghcr.io/diraven/traveller:latest, so a release
+      # pushes that tag, plus the version for rolling back. The service has to be
+      # redeployed from Railway to pull the new image.
       - name: Build and push image
         run: |
           VERSION=${GITHUB_REF_NAME#v}

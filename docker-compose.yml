@@ -4,8 +4,8 @@
 #   cp .env.example .env   # fill in the Discord token
 #   pnpm start
 #
-# Production runs on Coolify, which builds the Dockerfile and supplies its own
-# Postgres and environment variables.
+# Production runs on Railway, from the published image, with its own Postgres and
+# environment variables.
 services:
   postgres:
     image: postgres:18-alpine
