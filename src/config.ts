@@ -1,5 +1,5 @@
 /**
- * Configuration from the environment. In production Railway injects these; for
+ * Configuration from the environment. In production the host injects these; for
  * local development a `.env` file next to the sources is loaded if present.
  */
 import { existsSync } from "node:fs";

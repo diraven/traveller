@@ -28,7 +28,7 @@ docker run --rm -e POSTGRES_PASSWORD=test -e POSTGRES_DB=traveller_test -p 55432
 TEST_DATABASE_URL=postgres://postgres:test@localhost:55432/traveller_test pnpm test
 ```
 
-Commit hooks install themselves with `pnpm install` (lefthook). Releases: publish a GitHub release, which triggers the deployment.
+Commit hooks install themselves with `pnpm install` (lefthook). Releases: publish a GitHub release, which builds the image (see Deployment).
 
 # Database
 

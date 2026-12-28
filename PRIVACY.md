@@ -1,7 +1,7 @@
 # Privacy Policy
 
 **Application:** Traveler (Подорожній) Discord bot
-**Last updated:** 2026-09-08
+**Last updated:** 2026-12-28
 
 This policy explains what data the Traveler Discord bot ("the bot") collects,
 why it collects it, how long it is kept, and how to request its deletion.
@@ -27,8 +27,9 @@ servers.
 
 ## Where data is stored
 
-Data is stored in a self-hosted PostgreSQL database on infrastructure controlled
-by the bot owner. The underlying storage volume is encrypted at rest.
+Data is stored in a PostgreSQL database hosted by [Railway](https://railway.com)
+in the Netherlands and managed by the bot owner. The underlying storage volume is
+encrypted at rest.
 
 ## Data retention
 
