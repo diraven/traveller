@@ -13,7 +13,6 @@ declare module "kudos/src/card.js" {
 			label: string;
 			lang?: string;
 			date?: string;
-			tips?: { to?: string; by?: string };
 			width: number;
 			size?: "small" | "medium" | "big";
 			lines?: number;
