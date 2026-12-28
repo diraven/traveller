@@ -42,7 +42,7 @@ Railway builds the Dockerfile and deploys every push to `main`. To roll back, re
 - A Postgres service, with `DATABASE_URL` pointing at it, or the standard `PGHOST`/`PGUSER`/`PGPASSWORD`/`PGDATABASE` variables.
 - `DISCORD_TOKEN` (or `DISCORD_BOT_TOKEN`) from the Developer Portal.
 - Optionally `SENTRY_DSN` for error reporting, and `RELEASE` to tag it.
-- Optionally `FONTS_PATH`, a directory with the Inter and Noto Color Emoji fonts, which kudos cards are drawn with. The image installs Alpine's, in the default `/usr/share/fonts`; on Debian and Ubuntu the packages are `fonts-inter` and `fonts-noto-color-emoji`.
+- Optionally `FONTS_PATH`, a directory with the Inter and Noto Color Emoji fonts, which kudos cards are drawn with, and any others for letters that Inter lacks (Open Sans adds Hebrew). The image installs Alpine's, in the default `/usr/share/fonts`; on Debian and Ubuntu the packages are `fonts-inter`, `fonts-noto-color-emoji` and `fonts-open-sans`.
 
 Kudos cards are drawn by the kudos site's own code, copied to `kudos/`. After the design changes there, [copy it again](kudos/README.md).
 

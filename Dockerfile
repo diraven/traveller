@@ -19,8 +19,9 @@ FROM alpine:3.25
 WORKDIR /app
 
 # The fonts are for kudos cards. Inter is the face the site's system font stack
-# lands on in development; the emoji font draws badge icons.
-RUN apk add --no-cache ca-certificates font-inter font-noto-emoji \
+# lands on in development; the emoji font draws badge icons, and Open Sans has
+# letters that Inter lacks, such as Hebrew.
+RUN apk add --no-cache ca-certificates font-inter font-noto-emoji font-opensans \
 	&& adduser -D traveller
 
 COPY --from=build /build/target/release/traveller /usr/local/bin/traveller

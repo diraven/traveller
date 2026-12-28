@@ -245,6 +245,14 @@ async fn draws_emoji() {
     assert!(crab != cup, "different icons make different cards");
 }
 
+/// Missing letters would all be the same box.
+#[tokio::test]
+async fn draws_letters_that_inter_lacks() {
+    let alef = require!(draw(json!({ "t": "א" })).await);
+    let shin = require!(draw(json!({ "t": "ש" })).await);
+    assert!(alef != shin, "different letters make different cards");
+}
+
 #[tokio::test]
 async fn tells_when_the_fonts_are_missing() {
     let badge = validate(&json!({ "t": "x" })).unwrap();

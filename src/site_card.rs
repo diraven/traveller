@@ -2,17 +2,19 @@
 //! makes the card as an SVG in a small JavaScript engine, and resvg turns that
 //! into a PNG. The Discord image is then the site's card, not a design of ours.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, anyhow};
 use resvg::tiny_skia::{Pixmap, Transform};
-use resvg::usvg::fontdb::{Database, Family, ID, Query, Style, Weight};
+use resvg::usvg::fontdb::{Database, FaceInfo, Family, ID, Query, Style, Weight};
 use resvg::usvg::{FontdbResolver, Options, Resolvers, Tree};
 use rquickjs::loader::{BuiltinLoader, BuiltinResolver};
 use rquickjs::{CatchResultExt as _, Context, Ctx, Function, Module, Object, Runtime};
 use rustybuzz::{Face, UnicodeBuffer};
+use tokio::sync::Semaphore;
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::kudos::Badge;
@@ -27,6 +29,10 @@ const SCALE: f32 = 2.0;
 
 /// Far more than a card takes; the text of a badge is anyone's.
 const TIMEOUT: Duration = Duration::from_secs(5);
+/// For the whole drawing, waiting for other cards included.
+const DRAW_TIMEOUT: Duration = Duration::from_secs(30);
+/// Cards drawn at once, which bounds their memory together.
+const AT_ONCE: usize = 2;
 const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
 
 const SETUP: &str = include_str!("../kudos/setup.js");
@@ -55,16 +61,26 @@ struct Fonts {
     database: Arc<Database>,
     /// The same for resvg.
     resolver: FontdbResolver,
+    /// Widths of signs that Inter lacks: looking through every font is slow, and
+    /// wrapping lines measures the same text again and again.
+    others: Mutex<HashMap<char, Option<f64>>>,
 }
 
 impl Fonts {
     fn load(directory: &Path) -> Result<Self> {
         let mut database = Database::new();
         database.load_fonts_dir(directory);
+        let faces: Vec<ID> = database.faces().map(|face| face.id).collect();
+        for id in faces {
+            // SAFETY: the files must not change while mapped, and nothing writes to
+            // installed fonts. Without this resvg copies whole files for every card.
+            unsafe { database.make_shared_face_data(id) };
+        }
         let database = Arc::new(database);
         let fonts = Self {
             database: database.clone(),
             resolver: FontdbResolver::new(move || database),
+            others: Mutex::default(),
         };
         for family in [FONT, EMOJI_FONT] {
             fonts
@@ -83,15 +99,21 @@ impl Fonts {
         })
     }
 
-    fn is_emoji(&self, sign: char) -> bool {
-        self.find(EMOJI_FONT, 400, false)
-            .and_then(|id| {
-                self.database.with_face_data(id, |data, index| {
-                    Some(Face::from_slice(data, index)?.glyph_index(sign).is_some())
-                })
-            })
-            .flatten()
-            .unwrap_or_default()
+    /// How wide a sign that Inter lacks is, for a size of 1. Looks through the
+    /// fonts in resvg's order, so it finds the one resvg draws with.
+    fn fallback_width(&self, sign: char) -> Option<f64> {
+        let has_name = |face: &FaceInfo, name| face.families.iter().any(|family| family.0 == name);
+        let mut others = self.database.faces().filter(|face| !has_name(face, FONT));
+        others.find_map(|info| {
+            self.database.with_face_data(info.id, |data, index| {
+                let face = Face::from_slice(data, index)?;
+                let glyph = face.glyph_index(sign)?;
+                if has_name(info, EMOJI_FONT) {
+                    return Some(EMOJI_WIDTH);
+                }
+                Some(f64::from(face.glyph_hor_advance(glyph)?) / f64::from(face.units_per_em()))
+            })?
+        })
     }
 
     /// The width, ascent and descent of a line of text, for a size of 1.
@@ -100,13 +122,22 @@ impl Fonts {
         self.database.with_face_data(id, |data, index| {
             let face = Face::from_slice(data, index)?;
             let unit = f64::from(face.units_per_em());
-            // What Inter lacks, such as a bare ✔, comes from the emoji font too.
+            // What Inter lacks, such as a bare ✔ or Hebrew, comes from another font.
             // Accents take no room, and shaping piles of them takes long.
             let mut letters = UnicodeBuffer::new();
-            let mut emojis = 0_u32;
+            let mut others = 0.0;
             for first in text.graphemes(true).filter_map(|sign| sign.chars().next()) {
-                if emoji || (face.glyph_index(first).is_none() && self.is_emoji(first)) {
-                    emojis += 1;
+                if emoji {
+                    others += EMOJI_WIDTH;
+                } else if face.glyph_index(first).is_none()
+                    && let Some(width) = *self
+                        .others
+                        .lock()
+                        .ok()?
+                        .entry(first)
+                        .or_insert_with(|| self.fallback_width(first))
+                {
+                    others += width;
                 } else {
                     letters.add(first, letters.len().try_into().ok()?);
                 }
@@ -114,7 +145,7 @@ impl Fonts {
             letters.guess_segment_properties();
             let shaped = rustybuzz::shape(&face, &[], letters);
             let advances = shaped.glyph_positions().iter().map(|glyph| glyph.x_advance);
-            let width = f64::from(advances.sum::<i32>()) / unit + f64::from(emojis) * EMOJI_WIDTH;
+            let width = f64::from(advances.sum::<i32>()) / unit + others;
             let ascent = f64::from(face.ascender()) / unit;
             let descent = -f64::from(face.descender()) / unit;
             Some([width, ascent, descent])
@@ -195,6 +226,7 @@ pub struct SiteCards {
     directory: PathBuf,
     /// Loaded with the first card.
     fonts: Arc<OnceLock<Arc<Fonts>>>,
+    turns: Arc<Semaphore>,
 }
 
 impl SiteCards {
@@ -203,15 +235,25 @@ impl SiteCards {
         Self {
             directory: fonts.into(),
             fonts: Arc::default(),
+            turns: Arc::new(Semaphore::new(AT_ONCE)),
         }
     }
 
     /// The site's card for a badge, as a PNG with transparent corners.
     pub async fn draw(&self, badge: &Badge, signed: bool) -> Result<Vec<u8>> {
+        tokio::time::timeout(DRAW_TIMEOUT, self.draw_in_turn(badge, signed))
+            .await
+            .context("Drawing the card took too long")?
+    }
+
+    async fn draw_in_turn(&self, badge: &Badge, signed: bool) -> Result<Vec<u8>> {
         let badge = serde_json::to_string(badge)?;
         let (directory, loaded) = (self.directory.clone(), self.fonts.clone());
+        let turn = self.turns.clone().acquire_owned().await?;
         // Off the threads that keep up with Discord.
         tokio::task::spawn_blocking(move || {
+            // Kept until the work really ends: a timeout can't stop this thread.
+            let _turn = turn;
             let fonts = match loaded.get() {
                 Some(fonts) => fonts.clone(),
                 None => {

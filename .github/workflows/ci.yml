@@ -31,7 +31,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Install the fonts of kudos cards
-        run: sudo apt-get update && sudo apt-get install --yes fonts-inter fonts-noto-color-emoji
+        run: sudo apt-get update && sudo apt-get install --yes fonts-inter fonts-noto-color-emoji fonts-open-sans
 
       - name: Format
         run: cargo fmt --check
