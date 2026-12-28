@@ -55,4 +55,5 @@ jobs:
           context: .
           cache-from: type=gha
           # Every layer, so that the dependencies compiled in the first stage count.
-          cache-to: type=gha,mode=max
+          # The cache only saves time, so failing to store it is no failure.
+          cache-to: type=gha,mode=max,ignore-error=true
