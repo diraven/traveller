@@ -1,12 +1,12 @@
 pre-commit:
   parallel: true
   jobs:
-    - name: biome
-      glob: "*.{ts,js,json,jsonc,css}"
-      run: pnpm exec biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
+    - name: rustfmt
+      glob: "*.rs"
+      run: rustfmt --edition 2024 {staged_files}
       stage_fixed: true
 
-    # Biome does not format Markdown, YAML or SQL, so enforce the one rule that
+    # rustfmt does not format Markdown, YAML or SQL, so enforce the one rule that
     # matters for them here.
     - name: trailing-newline
       glob: "*.{md,yml,yaml,sql,toml}"
@@ -18,10 +18,15 @@ pre-commit:
         done
       stage_fixed: true
 
-    - name: typecheck
-      run: pnpm typecheck
+    - name: clippy
+      glob: "{*.rs,Cargo.toml,Cargo.lock}"
+      run: cargo clippy --all-targets -- -D warnings
 
 commit-msg:
   jobs:
-    - name: commitlint
-      run: pnpm exec commitlint --edit {1}
+    - name: conventional-commit
+      run: |
+        head -n 1 {1} | grep -qE '^((build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([^)]+\))?!?: .+|Merge .+|Revert .+)' || {
+          echo 'The commit title must look like "fix: description" (conventionalcommits.org).'
+          exit 1
+        }

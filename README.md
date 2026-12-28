@@ -2,39 +2,38 @@
 
 A simplistic discord bot developed for select Ukrainian discord communities.
 
-Runs as a gateway client on Railway. State lives in Postgres. Layout: `src/index.ts` (client and event routing), `src/commands.ts` (definitions, registered on connect), `src/handlers/` (one file or directory per command), `src/db.ts` and `migrations/` (persistence), `test/` (Vitest).
+Runs as a gateway client on Railway. State lives in Postgres. Layout: `src/bot.rs` (gateway loop and event routing), `src/commands.rs` (definitions, registered on connect), `src/handlers/` (one file or directory per command), `src/db.rs` and `migrations/` (persistence), `tests/` (integration tests against a stand-in for Discord).
 
-Node runs the TypeScript sources directly by stripping types, so there is no build step and no compiler in the runtime image.
+Written in Rust on top of [twilight](https://twilight.rs). The Dockerfile compiles a release binary in one stage and copies it into a plain Alpine image, so the compiler does not ship.
 
 Commands: `/faq`, `/slap`, `/rusni_pyzda`, `/verify`, `/verification`, `/bans_sharing`, `/kudos` and `/kudos_show` (achievement badges from [kudos](https://kudos.diraven.com), made in a form), plus "Поширити бан" and "Вручити досягнення" entries in a user's right-click "Apps" menu. The dictionary commands were dropped: sum.in.ua is unreachable and sum20ua.com put a captcha in front of its API.
 
 # Development
 
 ```sh
-pnpm install
 docker compose up -d              # Postgres on localhost:5432
 cp .env.example .env
 vi .env                           # bot token from the Developer Portal
-pnpm db:migrate                   # optional, the bot also migrates on startup
-pnpm typecheck && pnpm lint
-pnpm test                         # unit tests; database tests need TEST_DATABASE_URL
-pnpm start                        # registers commands globally; reload Discord to see changes
+cargo run -- migrate              # optional, the bot also migrates on startup
+cargo fmt && cargo clippy --all-targets
+cargo test                        # database tests need TEST_DATABASE_URL
+cargo run                         # registers commands globally; reload Discord to see changes
 ```
 
-Database tests run only when pointed at a throwaway database, and they truncate every table - so point them somewhere other than the development database above:
+Database tests run only when pointed at a throwaway database. Each one works in a schema of its own, but point them somewhere other than the development database above all the same:
 
 ```sh
 docker run --rm -e POSTGRES_PASSWORD=test -e POSTGRES_DB=traveller_test -p 55432:5432 postgres:18-alpine
-TEST_DATABASE_URL=postgres://postgres:test@localhost:55432/traveller_test pnpm test
+TEST_DATABASE_URL=postgres://postgres:test@localhost:55432/traveller_test cargo test
 ```
 
-Commit hooks install themselves with `pnpm install` (lefthook).
+The tests that draw kudos cards run only with `FONTS_PATH` set (see [Deployment](#deployment)). Install the commit hooks once with `lefthook install` ([lefthook](https://lefthook.dev)).
 
 # Database
 
 Plain SQL migrations in `migrations/`, applied in filename order and recorded in `schema_migrations`. The bot applies pending migrations at startup, so a deploy needs no separate step.
 
-Snowflakes live in `bigint` columns. node-postgres returns `bigint` as a string, which is what the code wants: they exceed 2^53 and JavaScript numbers would corrupt them. Note that `id_` means different things per table - the guild snowflake in `guilds`, the banned user's snowflake in `bans_sharing_bans`, and a surrogate `bigserial` in `bans_sharing_trusted_moderators`.
+Snowflakes live in `bigint` columns. Note that `id_` means different things per table - the guild snowflake in `guilds`, the banned user's snowflake in `bans_sharing_bans`, and a surrogate `bigserial` in `bans_sharing_trusted_moderators`.
 
 # Deployment
 
@@ -43,7 +42,9 @@ Railway builds the Dockerfile and deploys every push to `main`. To roll back, re
 - A Postgres service, with `DATABASE_URL` pointing at it, or the standard `PGHOST`/`PGUSER`/`PGPASSWORD`/`PGDATABASE` variables.
 - `DISCORD_TOKEN` (or `DISCORD_BOT_TOKEN`) from the Developer Portal.
 - Optionally `SENTRY_DSN` for error reporting, and `RELEASE` to tag it.
-- Optionally `CHROMIUM_PATH`, where the Chromium that draws kudos cards lives. The image installs Alpine's, at the default `/usr/bin/chromium-browser`; for local development point it at any Chromium.
+- Optionally `FONTS_PATH`, a directory with the Inter and Noto Color Emoji fonts, which kudos cards are drawn with, and any others for letters that Inter lacks (Open Sans adds Hebrew). The image installs Alpine's, in the default `/usr/share/fonts`; on Debian and Ubuntu the packages are `fonts-inter`, `fonts-noto-color-emoji` and `fonts-open-sans`.
+
+Kudos cards are drawn by the kudos site's own code, copied to `kudos/`. After the design changes there, [copy it again](kudos/README.md).
 
 No privileged gateway intents are needed: the bot uses Guilds and Guild Moderation. It does need the **View Audit Log** permission on each server, which is how it notices bans.
 

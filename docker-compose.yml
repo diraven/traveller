@@ -2,7 +2,7 @@
 #
 #   docker compose up -d
 #   cp .env.example .env   # fill in the Discord token
-#   pnpm start
+#   cargo run
 services:
   postgres:
     image: postgres:18-alpine
