@@ -38,7 +38,7 @@ Snowflakes live in `bigint` columns. node-postgres returns `bigint` as a string,
 
 # Deployment
 
-Railway builds the Dockerfile and deploys every push to `main`, so a merge goes live by itself. To roll back, redeploy an earlier deployment in Railway. The service needs:
+Railway builds the Dockerfile and deploys every push to `main`. To roll back, redeploy an earlier deployment in Railway. The service needs:
 
 - A Postgres service, with `DATABASE_URL` pointing at it, or the standard `PGHOST`/`PGUSER`/`PGPASSWORD`/`PGDATABASE` variables.
 - `DISCORD_TOKEN` (or `DISCORD_BOT_TOKEN`) from the Developer Portal.
