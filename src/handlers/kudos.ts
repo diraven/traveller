@@ -66,8 +66,8 @@ const CARD = "card.png";
 /**
  * The badge as the site draws it, with a button opening the full card:
  * Discord opens images in its own viewer, so the picture itself can't link
- * anywhere. Drawing takes a browser, which can outlast Discord's three seconds
- * to answer, so the commands defer their reply first.
+ * anywhere. Drawing could outlast Discord's three seconds to answer on a busy
+ * server, so the commands defer their reply first.
  */
 export async function badgeMessage(link: string) {
 	return {

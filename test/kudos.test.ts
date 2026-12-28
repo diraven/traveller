@@ -95,8 +95,8 @@ describe("kudos links", () => {
 	});
 });
 
-// Drawing needs a browser and the site; here it stands in, and the site's own
-// drawing is checked below when a Chromium is at hand.
+// Drawing needs resvg and the fonts; here it stands in, and the real drawing is
+// checked below when they are at hand.
 const drawn: string[] = [];
 vi.mock("../src/site_card.ts", () => ({
 	siteCard: vi.fn(async (link: string) => {
@@ -251,20 +251,19 @@ describe("/kudos_show", () => {
 	});
 });
 
-// The site's own drawing, end to end: needs a Chromium (CHROMIUM_PATH) and the
-// network, so it runs on demand rather than in CI.
-describe.runIf(process.env.CHROMIUM_PATH)("siteCard", () => {
-	it("draws a card the way the site does", async () => {
-		const actual = await vi.importActual<typeof import("../src/site_card.ts")>(
-			"../src/site_card.ts",
-		);
-		try {
-			const png = await actual.siteCard(encode({ t: "Test", r: "epic" }));
-			expect(png.subarray(1, 4).toString()).toBe("PNG");
-			// Twice the card's width, for sharp text on dense screens.
-			expect(png.readUInt32BE(16)).toBeGreaterThan(700);
-		} finally {
-			await actual.closeSiteCards();
-		}
-	}, 30_000);
+// The real drawing, end to end: needs resvg (RESVG_PATH) and the image's fonts
+// (FONTS_PATH), so it runs on demand. CI draws a card in the image it builds.
+describe.runIf(process.env.RESVG_PATH)("siteCard", () => {
+	it("draws the site's card, in Ukrainian", async () => {
+		const { cardFor, siteCard } = await vi.importActual<
+			typeof import("../src/site_card.ts")
+		>("../src/site_card.ts");
+		const link = encode({ t: "Test 🇺🇦", r: "epic", on: "2026-12-13" });
+		const png = await siteCard(link);
+		expect(png.subarray(1, 4).toString()).toBe("PNG");
+		// Twice the card's width, for sharp text on dense screens.
+		expect(png.readUInt32BE(16)).toBe(824);
+		const { badge } = await open(link);
+		expect(cardFor(badge, null)).toMatch(/ЕПІЧНИЙ.*13 груд/s);
+	});
 });

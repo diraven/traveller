@@ -63,7 +63,6 @@ import { slap } from "./handlers/slap.ts";
 import { verification, verify } from "./handlers/verification.ts";
 import { migrate } from "./migrate.ts";
 import { captureError, captureFatal } from "./sentry.ts";
-import { closeSiteCards } from "./site_card.ts";
 
 const CHAT_INPUT_HANDLERS: Record<string, CommandHandler> = {
 	[FAQ_COMMAND.name]: faq,
@@ -209,7 +208,6 @@ async function shutdown(signal: string): Promise<void> {
 	console.log(`Received ${signal}, shutting down.`);
 	try {
 		await client.destroy();
-		await closeSiteCards();
 		await pool.end();
 	} catch (error) {
 		// Report it, but never hang: the runtime will SIGKILL us shortly.

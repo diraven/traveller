@@ -43,7 +43,9 @@ Railway builds the Dockerfile and deploys every push to `main`. To roll back, re
 - A Postgres service, with `DATABASE_URL` pointing at it, or the standard `PGHOST`/`PGUSER`/`PGPASSWORD`/`PGDATABASE` variables.
 - `DISCORD_TOKEN` (or `DISCORD_BOT_TOKEN`) from the Developer Portal.
 - Optionally `SENTRY_DSN` for error reporting, and `RELEASE` to tag it.
-- Optionally `CHROMIUM_PATH`, where the Chromium that draws kudos cards lives. The image installs Alpine's, at the default `/usr/bin/chromium-browser`; for local development point it at any Chromium.
+- Optionally `RESVG_PATH` and `FONTS_PATH`, for local development: where [resvg](https://github.com/linebender/resvg) and the fonts that draw kudos cards live. The image has both. The fonts are laid out as Alpine's `font-inter` and `font-noto-emoji` packages do.
+
+Kudos cards are drawn by the kudos site's own code, installed from its repository at a fixed commit. After its card design changes, `pnpm update kudos` brings it here.
 
 No privileged gateway intents are needed: the bot uses Guilds and Guild Moderation. It does need the **View Audit Log** permission on each server, which is how it notices bans.
 
