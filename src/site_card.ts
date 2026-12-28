@@ -36,6 +36,9 @@ function inter(style: string): Font {
 	return font;
 }
 
+const segmenter = new Intl.Segmenter();
+const PICTURE = /\p{Extended_Pictographic}/u;
+
 const measure: Measure = (text, { size, weight, italic, emoji }) => {
 	const font = inter(
 		italic
@@ -46,11 +49,23 @@ const measure: Measure = (text, { size, weight, italic, emoji }) => {
 					? "SemiBold"
 					: "Regular",
 	);
+	// What Inter lacks, such as a bare ✔, comes from the emoji font too. Accents take no room, and measuring piles of
+	// them would hold up the bot.
+	let letters = "";
+	let others = 0;
+	for (const { segment } of segmenter.segment(text)) {
+		const code = segment.codePointAt(0) ?? 0;
+		const letter = String.fromCodePoint(code);
+		if (emoji || (!font.hasGlyphForCodePoint(code) && PICTURE.test(letter))) {
+			others += 1;
+		} else {
+			letters += letter;
+		}
+	}
 	const scale = size / font.unitsPerEm;
 	return {
-		width: emoji
-			? [...new Intl.Segmenter().segment(text)].length * EMOJI_WIDTH * size
-			: font.layout(text).advanceWidth * scale,
+		width:
+			font.layout(letters).advanceWidth * scale + others * EMOJI_WIDTH * size,
 		ascent: font.ascent * scale,
 		descent: -font.descent * scale,
 	};

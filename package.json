@@ -34,7 +34,7 @@
 		"@sentry/node": "^11.29.0",
 		"discord.js": "^14.28.1",
 		"fontkit": "^3.1.1",
-		"kudos": "github:diraven/kudos#4a6f8a0b8f388b51abfce7c40cb0a219f5b36d30",
+		"kudos": "github:diraven/kudos#dd32d29767f4eabf9f8ea12106b34036e2703cfd",
 		"pg": "^8.23.1"
 	}
 }

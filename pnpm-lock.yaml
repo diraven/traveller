@@ -18,8 +18,8 @@ importers:
         specifier: ^3.1.1
         version: 3.1.1
       kudos:
-        specifier: github:diraven/kudos#4a6f8a0b8f388b51abfce7c40cb0a219f5b36d30
-        version: https://codeload.github.com/diraven/kudos/tar.gz/4a6f8a0b8f388b51abfce7c40cb0a219f5b36d30
+        specifier: github:diraven/kudos#dd32d29767f4eabf9f8ea12106b34036e2703cfd
+        version: https://codeload.github.com/diraven/kudos/tar.gz/dd32d29767f4eabf9f8ea12106b34036e2703cfd
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -1054,8 +1054,8 @@ packages:
   json-schema-traverse@1.0.0:
     resolution: {integrity: sha512-NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug==}
 
-  kudos@https://codeload.github.com/diraven/kudos/tar.gz/4a6f8a0b8f388b51abfce7c40cb0a219f5b36d30:
-    resolution: {gitHosted: true, integrity: sha512-XVX7Ijd5PKEnLPdQ0orV8LY+uH4JY/oaOAWOq5JXf6g1bdwKgAnOs/pSdsMnCoPUAEpCO33HHqTPhTn0E/BXVg==, tarball: https://codeload.github.com/diraven/kudos/tar.gz/4a6f8a0b8f388b51abfce7c40cb0a219f5b36d30}
+  kudos@https://codeload.github.com/diraven/kudos/tar.gz/dd32d29767f4eabf9f8ea12106b34036e2703cfd:
+    resolution: {gitHosted: true, integrity: sha512-NjL4lLpIGjgbnRKwDPL/CqegcabbTIdALi1tX4BsH0BDhUM4AD7kZc0HlnW9C9RzcO+Lt/O8pVxX31onTAU2OA==, tarball: https://codeload.github.com/diraven/kudos/tar.gz/dd32d29767f4eabf9f8ea12106b34036e2703cfd}
     version: 0.0.0
 
   lefthook-android-arm64@2.3.3:
@@ -2289,7 +2289,7 @@ snapshots:
 
   json-schema-traverse@1.0.0: {}
 
-  kudos@https://codeload.github.com/diraven/kudos/tar.gz/4a6f8a0b8f388b51abfce7c40cb0a219f5b36d30: {}
+  kudos@https://codeload.github.com/diraven/kudos/tar.gz/dd32d29767f4eabf9f8ea12106b34036e2703cfd: {}
 
   lefthook-android-arm64@2.3.3:
     optional: true
