@@ -2,10 +2,9 @@
 !.github
 !.gitignore
 !.env.example
-!.nvmrc
 !.dockerignore
 
 !.vscode
 .vscode/settings.json
 
-node_modules
+/target

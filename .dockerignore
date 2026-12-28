@@ -1,9 +1,9 @@
-# Only package manifests, migrations and src are copied into the image, but
+# Only the Cargo manifests, migrations and src are copied into the image, but
 # everything here is still uploaded as build context.
 .git
 .github
-node_modules
-test
+target
+tests
 docs
 .env
 .venv

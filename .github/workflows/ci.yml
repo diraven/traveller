@@ -24,22 +24,18 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
-      - name: Setup node
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      # The version and components come from rust-toolchain.toml.
+      - name: Install Rust
+        run: rustup toolchain install
+      - name: Cache dependencies
+        uses: Swatinem/rust-cache@v2
 
+      - name: Format
+        run: cargo fmt --check
       - name: Lint
-        run: pnpm lint
-      - name: Typecheck
-        run: pnpm typecheck
+        run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test
-        run: pnpm test
+        run: cargo test --locked
         env:
           TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/traveller_test
 
