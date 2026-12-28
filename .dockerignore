@@ -1,6 +1,5 @@
 # Only package manifests, migrations and src are copied into the image, but
-# everything here is still uploaded as build context - which Coolify does over
-# the network on every deploy.
+# everything here is still uploaded as build context.
 .git
 .github
 node_modules

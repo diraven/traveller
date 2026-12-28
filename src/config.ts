@@ -1,5 +1,5 @@
 /**
- * Configuration from the environment. In production Coolify injects these; for
+ * Configuration from the environment. In production the host injects these; for
  * local development a `.env` file next to the sources is loaded if present.
  */
 import { existsSync } from "node:fs";
@@ -23,11 +23,11 @@ function required(...names: string[]): string {
 }
 
 export const config = {
-	// DISCORD_BOT_TOKEN is what the Python bot's deployment still supplies.
+	// DISCORD_BOT_TOKEN is what the production service supplies.
 	discordToken: required("DISCORD_TOKEN", "DISCORD_BOT_TOKEN"),
 	/**
 	 * Without it node-postgres falls back to the standard PGHOST, PGUSER,
-	 * PGPASSWORD and PGDATABASE variables, which the Coolify service sets.
+	 * PGPASSWORD and PGDATABASE variables.
 	 */
 	databaseUrl: process.env.DATABASE_URL,
 	/** Error reporting is optional; without a DSN errors only reach the logs. */
