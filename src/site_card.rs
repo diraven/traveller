@@ -63,7 +63,7 @@ struct Fonts {
     resolver: FontdbResolver,
     /// Widths of signs that Inter lacks: looking through every font is slow, and
     /// wrapping lines measures the same text again and again.
-    others: Mutex<HashMap<char, Option<f64>>>,
+    fallback_widths: Mutex<HashMap<char, Option<f64>>>,
 }
 
 impl Fonts {
@@ -80,7 +80,7 @@ impl Fonts {
         let fonts = Self {
             database: database.clone(),
             resolver: FontdbResolver::new(move || database),
-            others: Mutex::default(),
+            fallback_widths: Mutex::default(),
         };
         for family in [FONT, EMOJI_FONT] {
             fonts
@@ -99,9 +99,17 @@ impl Fonts {
         })
     }
 
-    /// How wide a sign that Inter lacks is, for a size of 1. Looks through the
-    /// fonts in resvg's order, so it finds the one resvg draws with.
+    /// How wide a sign that Inter lacks is, for a size of 1.
     fn fallback_width(&self, sign: char) -> Option<f64> {
+        let mut widths = self.fallback_widths.lock().ok()?;
+        *widths
+            .entry(sign)
+            .or_insert_with(|| self.find_fallback_width(sign))
+    }
+
+    /// Looks through the fonts in resvg's order, so it finds the one resvg draws
+    /// with.
+    fn find_fallback_width(&self, sign: char) -> Option<f64> {
         let has_name = |face: &FaceInfo, name| face.families.iter().any(|family| family.0 == name);
         let mut others = self.database.faces().filter(|face| !has_name(face, FONT));
         others.find_map(|info| {
@@ -130,12 +138,7 @@ impl Fonts {
                 if emoji {
                     others += EMOJI_WIDTH;
                 } else if face.glyph_index(first).is_none()
-                    && let Some(width) = *self
-                        .others
-                        .lock()
-                        .ok()?
-                        .entry(first)
-                        .or_insert_with(|| self.fallback_width(first))
+                    && let Some(width) = self.fallback_width(first)
                 {
                     others += width;
                 } else {
