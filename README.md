@@ -28,7 +28,7 @@ docker run --rm -e POSTGRES_PASSWORD=test -e POSTGRES_DB=traveller_test -p 55432
 TEST_DATABASE_URL=postgres://postgres:test@localhost:55432/traveller_test pnpm test
 ```
 
-Commit hooks install themselves with `pnpm install` (lefthook). Releases: publish a GitHub release, which builds the image (see Deployment).
+Commit hooks install themselves with `pnpm install` (lefthook).
 
 # Database
 
@@ -38,7 +38,7 @@ Snowflakes live in `bigint` columns. node-postgres returns `bigint` as a string,
 
 # Deployment
 
-A published release builds `ghcr.io/diraven/traveller` (tagged with the version and `latest`); the Railway service runs `latest` and has to be redeployed from Railway to pull a new image. The service needs:
+Railway builds the Dockerfile and deploys every push to `main`, so a merge goes live by itself. To roll back, redeploy an earlier deployment in Railway. The service needs:
 
 - A Postgres service, with `DATABASE_URL` pointing at it, or the standard `PGHOST`/`PGUSER`/`PGPASSWORD`/`PGDATABASE` variables.
 - `DISCORD_TOKEN` (or `DISCORD_BOT_TOKEN`) from the Developer Portal.
