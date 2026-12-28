@@ -13,8 +13,8 @@ pub struct Config {
     /// Error reporting is optional; without a DSN errors only reach the logs.
     pub sentry_dsn: Option<String>,
     pub release: Option<String>,
-    /// Where Chromium lives: Alpine's package by default.
-    pub chromium_path: String,
+    /// Where the fonts for kudos cards are: Alpine's packages by default.
+    pub fonts_path: String,
 }
 
 /// A variable's value, treating an empty one as unset.
@@ -51,8 +51,7 @@ impl Config {
             database: database()?,
             sentry_dsn: var("SENTRY_DSN"),
             release: var("RELEASE"),
-            chromium_path: var("CHROMIUM_PATH")
-                .unwrap_or_else(|| "/usr/bin/chromium-browser".to_owned()),
+            fonts_path: var("FONTS_PATH").unwrap_or_else(|| "/usr/share/fonts".to_owned()),
         })
     }
 }

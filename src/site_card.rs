@@ -1,311 +1,226 @@
-//! Draws a badge with the kudos site's own code: a headless Chromium opens a
-//! blank page on the site's origin, imports its card renderer and stylesheet,
-//! and screenshots the card. The Discord image is then the site's card, never a
-//! copy of it. One browser stays open between cards; it starts on first use.
+//! Draws a badge as the kudos site does. The site's own code, copied to `kudos/`,
+//! makes the card as an SVG in a small JavaScript engine, and resvg turns that
+//! into a PNG. The Discord image is then the site's card, not a design of ours.
 
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, anyhow, bail};
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
-use chromiumoxide::cdp::browser_protocol::browser::BrowserContextId;
-use chromiumoxide::cdp::browser_protocol::emulation::{
-    MediaFeature, SetDeviceMetricsOverrideParams, SetEmulatedMediaParams,
+use anyhow::{Context as _, Result, anyhow};
+use resvg::tiny_skia::{Pixmap, Transform};
+use resvg::usvg::fontdb::{Database, Family, ID, Query, Style, Weight};
+use resvg::usvg::{FontdbResolver, Options, Resolvers, Tree};
+use rquickjs::loader::{BuiltinLoader, BuiltinResolver};
+use rquickjs::{CatchResultExt as _, Context, Ctx, Function, Module, Object, Runtime};
+use rustybuzz::{Face, UnicodeBuffer};
+use unicode_segmentation::UnicodeSegmentation as _;
+
+use crate::kudos::Badge;
+
+const FONT: &str = "Inter";
+const EMOJI_FONT: &str = "Noto Color Emoji";
+/// How wide that font draws every emoji, for a size of 1.
+const EMOJI_WIDTH: f64 = 1.245;
+
+const WIDTH: u32 = 412;
+const SCALE: f32 = 2.0;
+
+/// Far more than a card takes; the text of a badge is anyone's.
+const TIMEOUT: Duration = Duration::from_secs(5);
+const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
+
+const SETUP: &str = include_str!("../kudos/setup.js");
+const SITE: [(&str, &str); 3] = [
+    ("card.js", include_str!("../kudos/card.js")),
+    ("i18n.js", include_str!("../kudos/i18n.js")),
+    ("logo.js", include_str!("../kudos/logo.js")),
+];
+
+const MAIN: &str = r"
+import { cardSvg } from './card.js';
+import { setLang, wordsFor } from './i18n.js';
+
+setLang('uk');
+globalThis.draw = (json, options) => {
+  const badge = { r: 'common', ...JSON.parse(json) };
+  const measure = (text, { size, weight, italic, emoji }) => {
+    const [width, ascent, descent] = measureText(text, weight, Boolean(italic), Boolean(emoji));
+    return { width: width * size, ascent: ascent * size, descent: descent * size };
+  };
+  return cardSvg(badge, { ...wordsFor(badge), tips: {}, size: 'small', lines: 3, dark: true, measure, ...options }).svg;
 };
-use chromiumoxide::cdp::browser_protocol::fetch::{
-    self, EventRequestPaused, FulfillRequestParams, HeaderEntry, RequestPattern,
-};
-use chromiumoxide::cdp::browser_protocol::page::{CaptureScreenshotFormat, Viewport};
-use chromiumoxide::cdp::browser_protocol::target::{
-    CreateBrowserContextParams, CreateTargetParams,
-};
-use chromiumoxide::cdp::js_protocol::runtime::EvaluateParams;
-use chromiumoxide::page::ScreenshotParams;
-use chromiumoxide::{Browser, BrowserConfig, Page};
-use futures_util::StreamExt;
-use serde::Deserialize;
-use serde_json::json;
-use tokio::sync::Mutex;
-use tokio::time::{Instant, timeout, timeout_at};
+";
 
-use crate::errors;
-
-const SCALE: f64 = 2.0;
-const WIDTH: i64 = 440;
-const HEIGHT: i64 = 400;
-const TIMEOUT: Duration = Duration::from_secs(30);
-const CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
-const LANG: &str = "uk";
-
-/// A page of our own on the site's origin, so the site's modules import as they
-/// do there. It only holds the card and pauses the card's animations the way the
-/// site's share image does: a still frame has no shine sweep to catch.
-fn page_url(site: &str) -> String {
-    format!("{site}__traveller_card")
+struct Fonts {
+    database: Arc<Database>,
+    /// The same for resvg.
+    resolver: FontdbResolver,
 }
 
-fn page_html() -> String {
-    format!(
-        r#"<!doctype html><html><head><meta charset="utf-8"><style>
-html, body {{ margin: 0; background: transparent; }}
-#card {{ width: {WIDTH}px; }}
-</style></head><body><div id="card"></div></body></html>"#
-    )
+impl Fonts {
+    fn load(directory: &Path) -> Result<Self> {
+        let mut database = Database::new();
+        database.load_fonts_dir(directory);
+        let database = Arc::new(database);
+        let fonts = Self {
+            database: database.clone(),
+            resolver: FontdbResolver::new(move || database),
+        };
+        for family in [FONT, EMOJI_FONT] {
+            fonts
+                .find(family, 400, false)
+                .with_context(|| format!("No {family} font in {}", directory.display()))?;
+        }
+        Ok(fonts)
+    }
+
+    fn find(&self, family: &str, weight: u16, italic: bool) -> Option<ID> {
+        self.database.query(&Query {
+            families: &[Family::Name(family)],
+            weight: Weight(weight),
+            style: if italic { Style::Italic } else { Style::Normal },
+            ..Query::default()
+        })
+    }
+
+    fn is_emoji(&self, sign: char) -> bool {
+        self.find(EMOJI_FONT, 400, false)
+            .and_then(|id| {
+                self.database.with_face_data(id, |data, index| {
+                    Some(Face::from_slice(data, index)?.glyph_index(sign).is_some())
+                })
+            })
+            .flatten()
+            .unwrap_or_default()
+    }
+
+    /// The width, ascent and descent of a line of text, for a size of 1.
+    fn measure(&self, text: &str, weight: u16, italic: bool, emoji: bool) -> Option<[f64; 3]> {
+        let id = self.find(FONT, weight, italic)?;
+        self.database.with_face_data(id, |data, index| {
+            let face = Face::from_slice(data, index)?;
+            let unit = f64::from(face.units_per_em());
+            // What Inter lacks, such as a bare ✔, comes from the emoji font too.
+            // Accents take no room, and shaping piles of them takes long.
+            let mut letters = UnicodeBuffer::new();
+            let mut emojis = 0_u32;
+            for first in text.graphemes(true).filter_map(|sign| sign.chars().next()) {
+                if emoji || (face.glyph_index(first).is_none() && self.is_emoji(first)) {
+                    emojis += 1;
+                } else {
+                    letters.add(first, letters.len().try_into().ok()?);
+                }
+            }
+            letters.guess_segment_properties();
+            let shaped = rustybuzz::shape(&face, &[], letters);
+            let advances = shaped.glyph_positions().iter().map(|glyph| glyph.x_advance);
+            let width = f64::from(advances.sum::<i32>()) / unit + f64::from(emojis) * EMOJI_WIDTH;
+            let ascent = f64::from(face.ascender()) / unit;
+            let descent = -f64::from(face.descender()) / unit;
+            Some([width, ascent, descent])
+        })?
+    }
 }
 
-const STILL: &str =
-    "*, *::before, *::after { animation: none !important; transition: none !important; }
-.hex::after { display: none !important; }";
-
-/// What the page runs: draw the card with the site's SDK, pause it, wait for its
-/// stylesheet and fonts, and tell where it is. The values go in as JSON.
-fn draw_script(site: &str, link: &str) -> String {
-    let sdk = json!(format!("{site}src/sdk.js"));
-    let (link, lang, still) = (json!(link), json!(LANG), json!(STILL));
-    format!(
-        r##"(async () => {{
-    const kudos = await import({sdk});
-    const host = document.getElementById("card");
-    if (await kudos.shelf(host, [{link}], {{ lang: {lang} }}) !== 1) {{
-        throw new Error("The site drew no card for this link.");
-    }}
-    const style = document.createElement("style");
-    style.textContent = {still};
-    host.shadowRoot.append(style);
-    const sheet = host.shadowRoot.querySelector("link[rel=stylesheet]");
-    if (sheet && !sheet.sheet) {{
-        await new Promise((resolve, reject) => {{
-            sheet.addEventListener("load", resolve);
-            sheet.addEventListener("error", () => reject(new Error("The site's stylesheet did not load.")));
-        }});
-    }}
-    await document.fonts.ready;
-    const card = host.shadowRoot.querySelector(".badge").getBoundingClientRect();
-    return {{ left: card.left, top: card.top, right: card.right, bottom: card.bottom }};
-}})()"##
-    )
+/// The site's card as SVG.
+fn svg(fonts: &Arc<Fonts>, badge: &str, signed: bool) -> Result<String> {
+    // A new engine for every card: it starts in milliseconds and leaves nothing
+    // behind in between.
+    let runtime = Runtime::new()?;
+    runtime.set_memory_limit(MEMORY_LIMIT);
+    let deadline = Instant::now() + TIMEOUT;
+    runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() > deadline)));
+    let mut resolver = BuiltinResolver::default();
+    let mut loader = BuiltinLoader::default();
+    for (name, code) in SITE {
+        resolver.add_module(name);
+        loader.add_module(name, code);
+    }
+    runtime.set_loader(resolver, loader);
+    Context::full(&runtime)?.with(|js| {
+        run(&js, fonts, badge, signed)
+            .catch(&js)
+            .map_err(|error| anyhow!("The site's code failed: {error}"))
+    })
 }
 
-#[derive(Deserialize)]
-struct Bounds {
-    left: f64,
-    top: f64,
-    right: f64,
-    bottom: f64,
+fn run(js: &Ctx, fonts: &Arc<Fonts>, badge: &str, signed: bool) -> rquickjs::Result<String> {
+    let globals = js.globals();
+    let graphemes =
+        |text: String| -> Vec<String> { text.graphemes(true).map(str::to_owned).collect() };
+    globals.set("graphemes", Function::new(js.clone(), graphemes)?)?;
+    let fonts = fonts.clone();
+    let measure = move |text: String, weight: u16, italic: bool, emoji: bool| {
+        let measured = fonts.measure(&text, weight, italic, emoji);
+        // There is a font: loading checked that.
+        measured.unwrap_or_default().to_vec()
+    };
+    globals.set("measureText", Function::new(js.clone(), measure)?)?;
+
+    js.eval::<(), _>(SETUP)?;
+    Module::evaluate(js.clone(), "main.js", MAIN)?.finish::<()>()?;
+    let options = Object::new(js.clone())?;
+    options.set("width", WIDTH)?;
+    options.set("signed", signed)?;
+    options.set("font", FONT)?;
+    options.set("emojiFont", EMOJI_FONT)?;
+    globals
+        .get::<_, Function>("draw")?
+        .call::<_, String>((badge, options))
 }
 
-struct Running {
-    browser: Browser,
-    /// Set once the connection to the browser ends.
-    gone: Arc<AtomicBool>,
+fn png(fonts: &Fonts, svg: &str) -> Result<Vec<u8>> {
+    let resolvers = Resolvers {
+        font: &fonts.resolver,
+        ..Resolvers::default()
+    };
+    let tree = Tree::from_str(svg, &Options::default(), &resolvers)
+        .context("The site's card is not a proper SVG")?;
+    let size = tree
+        .size()
+        .to_int_size()
+        .scale_by(SCALE)
+        .context("The site drew an empty card")?;
+    let mut picture =
+        Pixmap::new(size.width(), size.height()).context("The site drew an empty card")?;
+    resvg::render(
+        &tree,
+        Transform::from_scale(SCALE, SCALE),
+        &mut picture.as_mut(),
+    );
+    Ok(picture.encode_png()?)
 }
 
 pub struct SiteCards {
-    chromium: PathBuf,
-    /// The kudos site's address, ending in a slash.
-    site: String,
-    running: Mutex<Option<Running>>,
+    directory: PathBuf,
+    /// Loaded with the first card.
+    fonts: Arc<OnceLock<Arc<Fonts>>>,
 }
 
 impl SiteCards {
-    pub fn new(chromium: impl Into<PathBuf>, site: impl Into<String>) -> Self {
+    /// Cards drawn with the fonts in a directory.
+    pub fn new(fonts: impl Into<PathBuf>) -> Self {
         Self {
-            chromium: chromium.into(),
-            site: site.into(),
-            running: Mutex::new(None),
+            directory: fonts.into(),
+            fonts: Arc::default(),
         }
     }
 
-    async fn launch(&self) -> Result<Running> {
-        // A directory of our own, so that a browser that was killed leaves no
-        // lock behind for the next one.
-        let profile = std::env::temp_dir().join(format!("traveller-{:x}", rand::random::<u64>()));
-        let config = BrowserConfig::builder()
-            .chrome_executable(&self.chromium)
-            .user_data_dir(profile)
-            .no_sandbox()
-            .build()
-            .map_err(|error| anyhow!(error))?;
-        let (browser, mut handler) = Browser::launch(config)
-            .await
-            .context("Could not start Chromium")?;
-        let gone = Arc::new(AtomicBool::new(false));
-        let ended = gone.clone();
-        tokio::spawn(async move {
-            // Errors in between are messages the library does not know.
-            while handler.next().await.is_some() {}
-            ended.store(true, Ordering::Relaxed);
-        });
-        Ok(Running { browser, gone })
-    }
-
-    /// A context for one card, like a private window. The browser keeps it, with
-    /// its pages, until it is disposed of.
-    async fn open_context(&self) -> Result<BrowserContextId> {
-        let mut running = self.running.lock().await;
-        if running
-            .as_ref()
-            .is_some_and(|running| running.gone.load(Ordering::Relaxed))
-        {
-            *running = None;
-        }
-        let browser = match &mut *running {
-            Some(running) => &running.browser,
-            none => &none.insert(self.launch().await?).browser,
-        };
-        Ok(browser
-            .create_browser_context(CreateBrowserContextParams {
-                dispose_on_detach: Some(true),
-                ..Default::default()
-            })
-            .await?)
-    }
-
-    async fn close_context(&self, context: BrowserContextId) -> Result<()> {
-        if let Some(running) = &*self.running.lock().await {
-            running.browser.dispose_browser_context(context).await?;
-        }
-        Ok(())
-    }
-
-    async fn open_page(&self, context: BrowserContextId) -> Result<Page> {
-        let target = CreateTargetParams::builder()
-            .url("about:blank")
-            .browser_context_id(context)
-            .build()
-            .map_err(|error| anyhow!(error))?;
-        let running = self.running.lock().await;
-        let running = running.as_ref().context("Chromium was closed")?;
-        Ok(running.browser.new_page(target).await?)
-    }
-
-    /// The site's card for a badge link, as a PNG with transparent corners.
-    pub async fn draw(&self, link: &str) -> Result<Vec<u8>> {
-        const TOO_LONG: &str = "Drawing the card took too long";
-        let deadline = Instant::now() + TIMEOUT;
-        let context = timeout_at(deadline, self.open_context())
-            .await
-            .context(TOO_LONG)??;
-        let card = timeout_at(deadline, async {
-            let page = self.open_page(context.clone()).await?;
-            draw_on(&page, &self.site, link).await
+    /// The site's card for a badge, as a PNG with transparent corners.
+    pub async fn draw(&self, badge: &Badge, signed: bool) -> Result<Vec<u8>> {
+        let badge = serde_json::to_string(badge)?;
+        let (directory, loaded) = (self.directory.clone(), self.fonts.clone());
+        // Off the threads that keep up with Discord.
+        tokio::task::spawn_blocking(move || {
+            let fonts = match loaded.get() {
+                Some(fonts) => fonts.clone(),
+                None => {
+                    let fonts = Arc::new(Fonts::load(&directory)?);
+                    loaded.get_or_init(|| fonts).clone()
+                }
+            };
+            png(&fonts, &svg(&fonts, &badge, signed)?)
         })
-        .await;
-        // However drawing went, or every card would leave its page open.
-        match timeout(CLEANUP_TIMEOUT, self.close_context(context)).await {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => errors::log(&error),
-            Err(error) => errors::log(&anyhow!(error).context("Closing the card's page")),
-        }
-        card.context(TOO_LONG)?
-    }
-
-    /// Closes the browser, for shutdown.
-    pub async fn close(&self) -> Result<()> {
-        if let Some(mut running) = self.running.lock().await.take() {
-            running.browser.close().await?;
-            running.browser.wait().await?;
-        }
-        Ok(())
-    }
-}
-
-async fn draw_on(page: &Page, site: &str, link: &str) -> Result<Vec<u8>> {
-    page.execute(SetDeviceMetricsOverrideParams::new(
-        WIDTH, HEIGHT, SCALE, false,
-    ))
-    .await?;
-    page.execute(
-        SetEmulatedMediaParams::builder()
-            .feature(MediaFeature::new("prefers-color-scheme", "dark"))
-            .build(),
-    )
-    .await?;
-    serve_page(page, site).await?;
-    page.goto(page_url(site)).await?;
-
-    let script = EvaluateParams::builder()
-        .expression(draw_script(site, link))
-        .await_promise(true)
-        .return_by_value(true)
-        .build()
-        .map_err(|error| anyhow!(error))?;
-    let bounds: Bounds = page.evaluate_expression(script).await?.into_value()?;
-    let (left, top) = (bounds.left.floor(), bounds.top.floor());
-    let clip = Viewport {
-        x: left,
-        y: top,
-        width: bounds.right.ceil() - left,
-        height: bounds.bottom.ceil() - top,
-        scale: 1.0,
-    };
-    if clip.width <= 0.0 || clip.height <= 0.0 {
-        bail!("The site drew an empty card.");
-    }
-    Ok(page
-        .screenshot(
-            ScreenshotParams::builder()
-                .format(CaptureScreenshotFormat::Png)
-                .clip(clip)
-                .capture_beyond_viewport(true)
-                .omit_background(true)
-                .build(),
-        )
-        .await?)
-}
-
-/// Answers the request for our page ourselves; everything else goes to the site.
-async fn serve_page(page: &Page, site: &str) -> Result<()> {
-    let mut requests = page.event_listener::<EventRequestPaused>().await?;
-    page.execute(
-        fetch::EnableParams::builder()
-            .pattern(
-                RequestPattern::builder()
-                    .url_pattern(page_url(site))
-                    .build(),
-            )
-            .build(),
-    )
-    .await?;
-    let page = page.clone();
-    tokio::spawn(async move {
-        if let Some(request) = requests.next().await {
-            let mut answer = FulfillRequestParams::new(request.request_id.clone(), 200);
-            answer.response_headers = Some(vec![HeaderEntry::new("Content-Type", "text/html")]);
-            answer.body = Some(STANDARD.encode(page_html()).into());
-            // A failure shows as the page not loading.
-            let _ = page.execute(answer).await;
-        }
-    });
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use chromiumoxide::cdp::browser_protocol::target::GetBrowserContextsParams;
-
-    use super::*;
-
-    /// Needs a Chromium: point CHROMIUM_PATH at one.
-    #[tokio::test]
-    async fn leaves_nothing_open_after_a_failed_card() {
-        let Ok(chromium) = std::env::var("CHROMIUM_PATH") else {
-            return;
-        };
-        // Nothing listens there, so the site's code fails to load.
-        let cards = SiteCards::new(chromium, "http://127.0.0.1:1/");
-        cards.draw("link").await.unwrap_err();
-        let running = cards.running.lock().await;
-        let browser = &running.as_ref().unwrap().browser;
-        let open = browser
-            .execute(GetBrowserContextsParams::default())
-            .await
-            .unwrap();
-        assert!(open.browser_context_ids.is_empty());
-        drop(running);
-        cards.close().await.unwrap();
+        .await?
     }
 }

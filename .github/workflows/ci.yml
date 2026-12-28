@@ -30,6 +30,9 @@ jobs:
       - name: Cache dependencies
         uses: Swatinem/rust-cache@v2
 
+      - name: Install the fonts of kudos cards
+        run: sudo apt-get update && sudo apt-get install --yes fonts-inter fonts-noto-color-emoji
+
       - name: Format
         run: cargo fmt --check
       - name: Lint
@@ -38,6 +41,7 @@ jobs:
         run: cargo test --locked
         env:
           TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/traveller_test
+          FONTS_PATH: /usr/share/fonts
 
       - name: Build image
         run: docker build .

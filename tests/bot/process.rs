@@ -33,7 +33,7 @@ fn start(discord: &MockServer, database: PgConnectOptions) -> JoinHandle<anyhow:
         database,
         sentry_dsn: None,
         release: None,
-        chromium_path: "/nonexistent".to_owned(),
+        fonts_path: "/nonexistent".to_owned(),
     };
     let client = twilight_http::Client::builder()
         .token("test-token".to_owned())

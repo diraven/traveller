@@ -6,10 +6,11 @@ use chrono::{TimeZone, Utc};
 use ed25519_dalek::{Signer, SigningKey};
 use serde_json::{Value, json};
 use traveller::handlers::kudos::kyiv_date;
-use traveller::kudos::{BadgeError, KEYS, KUDOS_URL, Key, Tier, encode, fragment_of, open};
+use traveller::kudos::{
+    BadgeError, KEYS, KUDOS_URL, Key, Tier, encode, fragment_of, open, validate,
+};
 use traveller::site_card::SiteCards;
-use wiremock::matchers::path;
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::support::{HOME, Server, Test, World, command, embed, form, text, user, user_command};
 
@@ -190,33 +191,6 @@ async fn answers_a_bad_badge_privately() {
     assert!(text(embed(&data), "description").contains("невідомим ключем"));
 }
 
-/// The kudos site as far as drawing goes: its SDK, a stylesheet and a card.
-async fn site() -> MockServer {
-    const SDK: &str = r#"export async function shelf(host, links, { lang }) {
-        const root = host.attachShadow({ mode: "open" });
-        const sheet = document.createElement("link");
-        sheet.rel = "stylesheet";
-        sheet.href = new URL("card.css", import.meta.url).href;
-        const card = document.createElement("div");
-        card.className = "badge";
-        card.textContent = lang;
-        root.append(sheet, card);
-        return links.length;
-    }"#;
-    const CSS: &str = ".badge { height: 500px; border-radius: 40px; background: rgb(1, 2, 3); }";
-    let site = MockServer::start().await;
-    for (file, kind, body) in [
-        ("/src/sdk.js", "text/javascript", SDK),
-        ("/src/card.css", "text/css", CSS),
-    ] {
-        Mock::given(path(file))
-            .respond_with(ResponseTemplate::new(200).set_body_raw(body, kind))
-            .mount(&site)
-            .await;
-    }
-    site
-}
-
 /// The width and height of a PNG, which must have transparency.
 fn png_size(png: &[u8]) -> (u32, u32) {
     assert_eq!(&png[1..4], b"PNG");
@@ -225,30 +199,55 @@ fn png_size(png: &[u8]) -> (u32, u32) {
     (number(16), number(20))
 }
 
-/// Needs a Chromium: point CHROMIUM_PATH at one.
-#[tokio::test]
-async fn draws_a_card_with_the_sites_code() {
-    let chromium = require!(env::var("CHROMIUM_PATH").ok());
-    let site = site().await;
-    let cards = SiteCards::new(chromium, format!("{}/", site.uri()));
-    // Twice, as the browser stays open; taller than the page, at double scale.
-    for _ in 0..2 {
-        let card = cards.draw("link").await.unwrap();
-        assert_eq!(png_size(&card), (880, 1000));
-    }
-    cards.close().await.unwrap();
-    // And it starts again after closing.
-    assert_eq!(png_size(&cards.draw("link").await.unwrap()), (880, 1000));
-    cards.close().await.unwrap();
+async fn draw(badge: Value) -> Option<Vec<u8>> {
+    let Ok(fonts) = env::var("FONTS_PATH") else {
+        eprintln!("Skipped: FONTS_PATH is not set.");
+        return None;
+    };
+    let badge = validate(&badge).unwrap();
+    let cards = SiteCards::new(fonts);
+    Some(cards.draw(&badge, badge.key.is_some()).await.unwrap())
 }
 
-/// Draws on the real site, so it runs on demand: `cargo test -- --ignored`.
 #[tokio::test]
-#[ignore = "needs the network"]
-async fn draws_a_card_on_the_real_site() {
-    let chromium = require!(env::var("CHROMIUM_PATH").ok());
-    let cards = SiteCards::new(chromium, KUDOS_URL);
-    let link = encode(&json!({ "t": "Test", "r": "epic" })).unwrap();
-    assert!(png_size(&cards.draw(&link).await.unwrap()).0 > 700);
-    cards.close().await.unwrap();
+async fn draws_every_rarity() {
+    for tier in Tier::ALL {
+        let badge = json!({ "t": "Назва", "r": tier.id(), "to": "iva", "by": "mod", "on": "2026-12-28", "k": "diraven-1" });
+        let (width, height) = png_size(&require!(draw(badge).await));
+        assert_eq!(width, 824);
+        assert!((200..400).contains(&height), "{tier:?} is {height} high");
+    }
+}
+
+#[tokio::test]
+async fn draws_whatever_a_link_holds() {
+    let (_, short) = png_size(&require!(draw(json!({ "t": "x" })).await));
+    for text in [
+        "слово ".repeat(33),
+        "x".repeat(200),
+        "👍🏽 і 🇺🇦, 👨‍👩‍👧‍👦 та ✔ ".repeat(10),
+        "שלום עולם 🎉 日本語".to_owned(),
+        format!("a{}", "\u{301}".repeat(1500)),
+        "\"><script>&amp;]]>\u{0}\u{ffff}\u{202e}".to_owned(),
+    ] {
+        let badge = json!({ "t": text.graphemes(true).take(60).collect::<String>(), "d": text });
+        let (width, height) = png_size(&require!(draw(badge).await));
+        assert_eq!(width, 824);
+        assert!(height > short && height < 1200, "{height} high: {text}");
+    }
+}
+
+/// Emoji are pictures inside their font, which resvg can be built without.
+#[tokio::test]
+async fn draws_emoji() {
+    let crab = require!(draw(json!({ "t": "x", "i": "🦀" })).await);
+    let cup = require!(draw(json!({ "t": "x", "i": "🏆" })).await);
+    assert!(crab != cup, "different icons make different cards");
+}
+
+#[tokio::test]
+async fn tells_when_the_fonts_are_missing() {
+    let badge = validate(&json!({ "t": "x" })).unwrap();
+    let error = SiteCards::new("/nonexistent").draw(&badge, false).await;
+    assert!(error.unwrap_err().to_string().contains("No Inter font"));
 }

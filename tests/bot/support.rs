@@ -251,7 +251,7 @@ impl Test {
                 .build(),
             db,
             guilds,
-            cards: SiteCards::new("/nonexistent", "https://kudos.invalid/"),
+            cards: SiteCards::new("/nonexistent"),
             web: reqwest::Client::new(),
             me: Id::new(ME),
             application: Id::new(APPLICATION),

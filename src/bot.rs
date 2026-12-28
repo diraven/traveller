@@ -27,7 +27,6 @@ use crate::guilds::{Guilds, Membership};
 use crate::handlers::bans_sharing::{self, confirm, share};
 use crate::handlers::{faq, kudos, rusni_pyzda, slap, verification};
 use crate::interaction::{Interaction, ephemeral_error};
-use crate::kudos::KUDOS_URL;
 use crate::migrate::migrate;
 use crate::site_card::SiteCards;
 use crate::{commands, db, errors};
@@ -78,11 +77,8 @@ pub async fn run(config: Config, discord: twilight_http::Client) -> Result<()> {
         () = &mut stopped => {}
     }
 
-    // Neither may keep the rest from closing.
+    // It may not keep the database from closing.
     let _ = timeout(CLOSE_TIMEOUT, close(&mut shard)).await;
-    if let Err(error) = ctx.cards.close().await {
-        errors::log(&error);
-    }
     ctx.db.close().await;
     Ok(())
 }
@@ -124,7 +120,7 @@ async fn connect(config: Config, discord: twilight_http::Client) -> Result<(Ctx,
         discord,
         db,
         guilds: Guilds::new(ready.user.id),
-        cards: SiteCards::new(config.chromium_path, KUDOS_URL),
+        cards: SiteCards::new(config.fonts_path),
         web: reqwest::Client::builder()
             .user_agent(concat!("traveller/", env!("CARGO_PKG_VERSION")))
             .build()?,

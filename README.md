@@ -27,7 +27,7 @@ docker run --rm -e POSTGRES_PASSWORD=test -e POSTGRES_DB=traveller_test -p 55432
 TEST_DATABASE_URL=postgres://postgres:test@localhost:55432/traveller_test cargo test
 ```
 
-The test that draws a card runs only with `CHROMIUM_PATH` set. Install the commit hooks once with `lefthook install` ([lefthook](https://lefthook.dev)).
+The tests that draw kudos cards run only with `FONTS_PATH` set (see [Deployment](#deployment)). Install the commit hooks once with `lefthook install` ([lefthook](https://lefthook.dev)).
 
 # Database
 
@@ -42,7 +42,9 @@ Railway builds the Dockerfile and deploys every push to `main`. To roll back, re
 - A Postgres service, with `DATABASE_URL` pointing at it, or the standard `PGHOST`/`PGUSER`/`PGPASSWORD`/`PGDATABASE` variables.
 - `DISCORD_TOKEN` (or `DISCORD_BOT_TOKEN`) from the Developer Portal.
 - Optionally `SENTRY_DSN` for error reporting, and `RELEASE` to tag it.
-- Optionally `CHROMIUM_PATH`, where the Chromium that draws kudos cards lives. The image installs Alpine's, at the default `/usr/bin/chromium-browser`; for local development point it at any Chromium.
+- Optionally `FONTS_PATH`, a directory with the Inter and Noto Color Emoji fonts, which kudos cards are drawn with. The image installs Alpine's, in the default `/usr/share/fonts`; on Debian and Ubuntu the packages are `fonts-inter` and `fonts-noto-color-emoji`.
+
+Kudos cards are drawn by the kudos site's own code, copied to `kudos/`. After the design changes there, [copy it again](kudos/README.md).
 
 No privileged gateway intents are needed: the bot uses Guilds and Guild Moderation. It does need the **View Audit Log** permission on each server, which is how it notices bans.
 

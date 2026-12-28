@@ -19,7 +19,9 @@ use twilight_model::user::User;
 
 use crate::discord::{action_row, button, display_name, user_mention};
 use crate::interaction::{Interaction, Payload, ephemeral_error};
-use crate::kudos::{BadgeError, KEYS, KUDOS_URL, MAX_DESCRIPTION, MAX_TITLE, Tier, encode, open};
+use crate::kudos::{
+    BadgeError, KEYS, KUDOS_URL, MAX_DESCRIPTION, MAX_TITLE, Opened, Tier, encode, open,
+};
 
 fn tier_label(tier: Tier) -> &'static str {
     match tier {
@@ -51,6 +53,11 @@ fn error_text(error: BadgeError) -> &'static str {
 /// A moment's date in Kyiv, as YYYY-MM-DD.
 pub fn kyiv_date(moment: DateTime<Utc>) -> String {
     moment.with_timezone(&Kyiv).format("%Y-%m-%d").to_string()
+}
+
+async fn draw(interaction: &Interaction, opened: &Opened) -> Result<Vec<u8>> {
+    let signed = opened.issuer.is_some();
+    interaction.ctx.cards.draw(&opened.badge, signed).await
 }
 
 /// The badge as the site draws it, with a button opening the full card: Discord
@@ -227,16 +234,16 @@ pub async fn submit(interaction: &Interaction) -> Result<()> {
         "by": interaction.user.name,
         "on": kyiv_date(Utc::now()),
     }))
-    .and_then(|link| open(&link, &KEYS).map(|_| link));
-    let link = match link {
-        Ok(link) => link,
+    .and_then(|link| open(&link, &KEYS).map(|opened| (link, opened)));
+    let (link, opened) = match link {
+        Ok(made) => made,
         Err(error) => return refuse_badge(interaction, error).await,
     };
 
-    // Deferred first: drawing takes a browser, which can outlast Discord's three
+    // Deferred first: on a busy server drawing could outlast Discord's three
     // seconds to answer.
     interaction.defer_reply().await?;
-    let card = interaction.ctx.cards.draw(&link).await?;
+    let card = draw(interaction, &opened).await?;
     interaction
         .edit_reply(Payload {
             content: Some(format!(
@@ -255,13 +262,13 @@ pub async fn submit(interaction: &Interaction) -> Result<()> {
 
 /// `/kudos_show`: the badge behind a link, signature checked.
 pub async fn show(interaction: &Interaction) -> Result<()> {
-    let fragment = match open(interaction.required_string("link")?, &KEYS) {
-        Ok(opened) => opened.fragment,
+    let opened = match open(interaction.required_string("link")?, &KEYS) {
+        Ok(opened) => opened,
         Err(error) => return refuse_badge(interaction, error).await,
     };
     // Rebuilt on the site's address, so the button never links elsewhere.
-    let link = format!("{KUDOS_URL}#{fragment}");
+    let link = format!("{KUDOS_URL}#{}", opened.fragment);
     interaction.defer_reply().await?;
-    let card = interaction.ctx.cards.draw(&link).await?;
+    let card = draw(interaction, &opened).await?;
     interaction.edit_reply(badge_message(&link, card)).await
 }
