@@ -1,6 +1,6 @@
 # The Rust version matches rust-toolchain.toml, so production is built with what
 # CI and development test against.
-FROM rust:1.100.1-alpine3.25 AS build
+FROM rust:1.101.0-alpine3.25 AS build
 
 WORKDIR /build
 
